@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>tiny-isp — 可交互项目进度时间轴 (TTSKY27a)</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-2: #263449;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --danger: #ef4444;
+    --warn: #f59e0b;
+    --ok: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+  }
+  header {
+    padding: 18px 24px;
+    background: linear-gradient(135deg, #172554 0%, #0f172a 100%);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+  }
+  header .sub {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover { background: #334155; border-color: var(--accent); }
+  button.primary { background: #0284c7; border-color: #38bdf8; font-weight: 600; }
+  button.primary:hover { background: #0369a1; }
+  button.danger { background: #7f1d1d; border-color: #ef4444; }
+  button.danger:hover { background: #991b1b; }
+
+  .meta-bar {
+    padding: 10px 24px;
+    background: #131c31;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    font-size: 13px;
+    color: var(--muted);
+    align-items: center;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .badge.deadline { background: rgba(239,68,68,0.18); color: #fca5a5; border: 1px solid rgba(239,68,68,0.5); }
+  .badge.buffer { background: rgba(245,158,11,0.18); color: #fcd34d; border: 1px solid rgba(245,158,11,0.45); }
+  .badge.tip { background: rgba(56,189,248,0.14); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.35); }
+
+  .wrap {
+    padding: 16px 24px 36px;
+    overflow-x: auto;
+  }
+  .gantt {
+    min-width: 1080px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    user-select: none;
+  }
+  .gantt-header {
+    display: grid;
+    grid-template-columns: 270px 1fr;
+    background: #162033;
+    border-bottom: 1px solid var(--border);
+  }
+  .gantt-corner {
+    padding: 12px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    border-right: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .scale-area {
+    position: relative;
+    height: 54px;
+  }
+  .month-row {
+    position: relative;
+    height: 28px;
+    border-bottom: 1px solid rgba(148,163,184,0.15);
+  }
+  .month-cell {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #cbd5e1;
+    border-left: 1px solid rgba(148,163,184,0.22);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .week-row {
+    position: relative;
+    height: 26px;
+  }
+  .week-tick {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    font-size: 11px;
+    color: var(--muted);
+    padding: 4px 4px;
+    border-left: 1px dashed rgba(148,163,184,0.14);
+  }
+
+  .gantt-body {
+    position: relative;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 270px 1fr;
+    border-bottom: 1px solid rgba(51,65,85,0.7);
+    min-height: 54px;
+  }
+  .row:last-child { border-bottom: none; }
+  .row:hover { background: rgba(56,189,248,0.04); }
+  .row-label {
+    padding: 8px 14px;
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+  }
+  .row-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .row-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .status-pill {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgba(148,163,184,0.15);
+    color: #cbd5e1;
+  }
+  .status-pill.done { background: rgba(34,197,94,0.2); color: #86efac; }
+  .status-pill.doing { background: rgba(56,189,248,0.2); color: #7dd3fc; }
+  .status-pill.warn { background: rgba(239,68,68,0.22); color: #fca5a5; }
+
+  .track {
+    position: relative;
+    height: 54px;
+  }
+  .grid-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: rgba(148,163,184,0.09);
+    pointer-events: none;
+  }
+  .marker-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    z-index: 5;
+    pointer-events: none;
+  }
+  .marker-line.deadline { background: var(--danger); box-shadow: 0 0 10px rgba(239,68,68,0.65); }
+  .marker-line.buffer { background: var(--warn); border-left: 2px dashed var(--warn); width: 0; }
+  .marker-line.today { background: #22c55e; opacity: 0.7; }
+  .marker-tag {
+    position: absolute;
+    top: 2px;
+    transform: translateX(-50%);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+    z-index: 6;
+    pointer-events: none;
+  }
+  .marker-tag.deadline { background: var(--danger); color: #fff; }
+  .marker-tag.buffer { background: var(--warn); color: #111827; top: 24px; }
+  .marker-tag.today { background: #16a34a; color: #fff; }
+
+  .bar {
+    position: absolute;
+    top: 11px;
+    height: 32px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fff;
+    cursor: grab;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.32);
+    z-index: 3;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    transition: box-shadow 0.12s, filter 0.12s;
+  }
+  .bar:hover { filter: brightness(1.08); box-shadow: 0 4px 14px rgba(0,0,0,0.45); }
+  .bar.dragging { cursor: grabbing; opacity: 0.92; z-index: 10; box-shadow: 0 8px 22px rgba(0,0,0,0.55); }
+  .bar.over-deadline {
+    outline: 2px solid #ef4444;
+    outline-offset: 1px;
+  }
+  .handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 9px;
+    cursor: ew-resize;
+    z-index: 4;
+  }
+  .handle.left { left: 0; }
+  .handle.right { right: 0; }
+  .handle:hover { background: rgba(255,255,255,0.28); }
+
+  /* Editor modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2,6,23,0.72);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 440px;
+    max-width: 94vw;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+  }
+  .modal h2 { margin: 0 0 14px; font-size: 17px; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field select, .field textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: #0f172a;
+    color: var(--text);
+    font-size: 13px;
+  }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .modal-actions {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 16px;
+    gap: 8px;
+  }
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 24px;
+    background: #0284c7;
+    color: #fff;
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0;
+    transform: translateY(10px);
+    transition: all 0.2s;
+    pointer-events: none;
+    z-index: 200;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>tiny-isp — 可交互项目进度时间轴（TTSKY27a）</h1>
+    <div class="sub">拖动条块平移日期 · 拖动左右边缘拉伸周期 · 点击左侧名称编辑细节 · 自动保存到本地浏览器</div>
+  </div>
+  <div class="toolbar">
+    <button class="primary" id="btnAdd">+ 新增 Milestone</button>
+    <button id="btnCopyMd">复制 Markdown 表格</button>
+    <button id="btnExportJson">导出 JSON</button>
+    <button id="btnReset">恢复默认计划</button>
+  </div>
+</header>
+
+<div class="meta-bar">
+  <span class="badge deadline">硬红线：TTSKY27a 提前锁版截稿 2027-04-20（官方预计 2027-05，已提前预留缓冲）</span>
+  <span class="badge buffer">内部冻结线：2027-04-12（留 8 天做 CI Precheck & 应急修错）</span>
+  <span class="badge tip">提示：若拖动后超出红线，任务条会亮红框告警</span>
+</div>
+
+<div class="wrap">
+  <div class="gantt" id="gantt">
+    <div class="gantt-header">
+      <div class="gantt-corner">
+        <span>Milestone 阶段</span>
+        <span style="font-size:11px;font-weight:400;">点击编辑</span>
+      </div>
+      <div class="scale-area" id="scaleArea">
+        <div class="month-row" id="monthRow"></div>
+        <div class="week-row" id="weekRow"></div>
+      </div>
+    </div>
+    <div class="gantt-body" id="ganttBody"></div>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal">
+    <h2 id="modalTitle">编辑 Milestone</h2>
+    <div class="field">
+      <label>阶段名称</label>
+      <input type="text" id="fName" />
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>开始日期</label>
+        <input type="date" id="fStart" />
+      </div>
+      <div class="field">
+        <label>结束日期</label>
+        <input type="date" id="fEnd" />
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>负责人（暂可留空）</label>
+        <input type="text" id="fOwner" placeholder="待分配" />
+      </div>
+      <div class="field">
+        <label>状态</label>
+        <select id="fStatus">
+          <option value="todo">未开始</option>
+          <option value="doing">进行中</option>
+          <option value="done">已完成</option>
+        </select>
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>颜色</label>
+        <input type="color" id="fColor" value="#0284c7" style="height:36px;padding:3px;" />
+      </div>
+      <div class="field">
+        <label>交付物简述</label>
+        <input type="text" id="fNote" placeholder="如：Golden Python 模型" />
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="danger" id="btnDelete">删除</button>
+      <div style="display:flex;gap:8px;">
+        <button id="btnCancel">取消</button>
+        <button class="primary" id="btnSave">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const STORAGE_KEY = "tiny_isp_timeline_v1";
+const TIMELINE_START = "2026-12-20";
+const TIMELINE_END   = "2027-05-05";
+const DEADLINE_DATE  = "2027-04-20"; // 提前缓冲红线（TTSKY27a 预计 2027-05）
+const FREEZE_DATE    = "2027-04-12"; // 内部冻结目标
+const TODAY_DATE     = "2026-12-23";
+
+const DEFAULT_TASKS = [
+  { id: 1, name: "1. 架构与规格冻结",       start: "2026-12-23", end: "2027-01-03", owner: "全员", status: "doing", color: "#0284c7", note: "full_info / 寄存器表 / 接口冻结" },
+  { id: 2, name: "2. 算法建模 (Python)",    start: "2027-01-01", end: "2027-01-18", owner: "",     status: "todo",  color: "#0ea5e9", note: "5 级 ISP + 3A + 48b 运动检测黄金模型" },
+  { id: 3, name: "3. RTL 设计编码",         start: "2027-01-12", end: "2027-02-10", owner: "",     status: "todo",  color: "#6366f1", note: "OTU / SPU / OPU / CRU / PMU" },
+  { id: 4, name: "4. 前仿验证 (SV/UPF)",    start: "2027-01-28", end: "2027-02-26", owner: "",     status: "todo",  color: "#8b5cf6", note: "单模块 + 全芯片回归 + UPF 掉电仿真" },
+  { id: 5, name: "5. FPGA 原型验证",        start: "2027-02-14", end: "2027-03-10", owner: "",     status: "todo",  color: "#14b8a6", note: "OV 摄像头 & 直接视频流分屏实拍" },
+  { id: 6, name: "6. CDC / DFT / 低功耗签核", start: "2027-02-22", end: "2027-03-18", owner: "",   status: "todo",  color: "#ec4899", note: "JasperGold CDC/RDC / Conformal LP / Modus ATPG" },
+  { id: 7, name: "7. 综合与后端 P&R",       start: "2027-03-01", end: "2027-03-31", owner: "",     status: "todo",  color: "#f59e0b", note: "Genus / Innovus 3x2 / MCMM / Voltus" },
+  { id: 8, name: "8. 后仿 (GLS) & DRC/LVS", start: "2027-03-22", end: "2027-04-11", owner: "",     status: "todo",  color: "#ea580c", note: "带 SDF 网表后仿 + 物理规则清零" },
+  { id: 9, name: "9. TT Precheck & 锁版提交", start: "2027-04-08", end: "2027-04-18", owner: "全员", status: "todo", color: "#16a34a", note: "CI Precheck 全绿，提前于 TTSKY27a 截止" }
+];
+
+const MS_DAY = 86400000;
+const parseDate = s => new Date(s + "T00:00:00Z");
+const fmtDate = d => d.toISOString().slice(0, 10);
+const addDays = (s, n) => fmtDate(new Date(parseDate(s).getTime() + n * MS_DAY));
+const diffDays = (a, b) => Math.round((parseDate(b) - parseDate(a)) / MS_DAY);
+
+const TOTAL_DAYS = diffDays(TIMELINE_START, TIMELINE_END);
+const toPct = d => (diffDays(TIMELINE_START, d) / TOTAL_DAYS) * 100;
+const esc = s => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+let tasks = loadTasks();
+let editingId = null;
+
+function loadTasks() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return JSON.parse(JSON.stringify(DEFAULT_TASKS));
+}
+function saveTasks() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+}
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove("show"), 2000);
+}
+
+function renderScale() {
+  const monthRow = document.getElementById("monthRow");
+  const weekRow = document.getElementById("weekRow");
+  monthRow.innerHTML = "";
+  weekRow.innerHTML = "";
+
+  // Months
+  const months = [
+    ["2026-12-20", "2026-12"],
+    ["2027-01-01", "2027-01"],
+    ["2027-02-01", "2027-02"],
+    ["2027-03-01", "2027-03"],
+    ["2027-04-01", "2027-04"],
+    ["2027-05-01", "2027-05"]
+  ];
+  months.forEach(([d, label]) => {
+    const el = document.createElement("div");
+    el.className = "month-cell";
+    el.style.left = toPct(d) + "%";
+    el.textContent = label;
+    monthRow.appendChild(el);
+  });
+
+  // Weekly ticks
+  for (let i = 0; i <= TOTAL_DAYS; i += 7) {
+    const d = addDays(TIMELINE_START, i);
+    const el = document.createElement("div");
+    el.className = "week-tick";
+    el.style.left = (i / TOTAL_DAYS) * 100 + "%";
+    el.textContent = d.slice(5);
+    weekRow.appendChild(el);
+  }
+
+  // Header markers
+  const scaleArea = document.getElementById("scaleArea");
+  scaleArea.querySelectorAll(".marker-tag").forEach(n => n.remove());
+  [
+    { date: TODAY_DATE,    cls: "today",    text: "今天 " + TODAY_DATE.slice(5) },
+    { date: FREEZE_DATE,   cls: "buffer",   text: "冻结 " + FREEZE_DATE.slice(5) },
+    { date: DEADLINE_DATE, cls: "deadline", text: "TTSKY27a 提前红线 " + DEADLINE_DATE.slice(5) }
+  ].forEach(m => {
+    const tag = document.createElement("div");
+    tag.className = "marker-tag " + m.cls;
+    tag.style.left = toPct(m.date) + "%";
+    tag.textContent = m.text;
+    scaleArea.appendChild(tag);
+  });
+}
+
+function renderBody() {
+  const body = document.getElementById("ganttBody");
+  body.innerHTML = "";
+
+  tasks.forEach(task => {
+    const row = document.createElement("div");
+    row.className = "row";
+
+    const overDeadline = diffDays(DEADLINE_DATE, task.end) > 0;
+    const dur = Math.max(1, diffDays(task.start, task.end) + 1);
+    const statusMap = { todo: "未开始", doing: "进行中", done: "已完成" };
+
+    const label = document.createElement("div");
+    label.className = "row-label";
+    label.innerHTML = `
+      <div class="row-title">
+        <span class="dot" style="background:${esc(task.color)}"></span>
+        <span>${esc(task.name)}</span>
+      </div>
+      <div class="row-sub">
+        <span>${task.start.slice(5)} → ${task.end.slice(5)} (${dur}天) ${task.owner ? "· " + esc(task.owner) : ""}</span>
+        <span class="status-pill ${overDeadline ? "warn" : task.status}">${overDeadline ? "超红线!" : statusMap[task.status]}</span>
+      </div>
+    `;
+    label.addEventListener("click", () => openModal(task.id));
+
+    const track = document.createElement("div");
+    track.className = "track";
+
+    // Vertical grid lines
+    for (let i = 0; i <= TOTAL_DAYS; i += 7) {
+      const gl = document.createElement("div");
+      gl.className = "grid-line";
+      gl.style.left = (i / TOTAL_DAYS) * 100 + "%";
+      track.appendChild(gl);
+    }
+
+    // Vertical markers
+    [
+      { date: TODAY_DATE, cls: "today" },
+      { date: FREEZE_DATE, cls: "buffer" },
+      { date: DEADLINE_DATE, cls: "deadline" }
+    ].forEach(m => {
+      const ml = document.createElement("div");
+      ml.className = "marker-line " + m.cls;
+      ml.style.left = toPct(m.date) + "%";
+      track.appendChild(ml);
+    });
+
+    // Bar
+    const bar = document.createElement("div");
+    bar.className = "bar" + (overDeadline ? " over-deadline" : "");
+    bar.style.background = task.color;
+    const leftPct = Math.max(0, toPct(task.start));
+    const rightPct = Math.min(100, toPct(addDays(task.end, 1)));
+    bar.style.left = leftPct + "%";
+    bar.style.width = Math.max(1.5, rightPct - leftPct) + "%";
+    bar.title = `${task.name}\n${task.start} ~ ${task.end} (${dur}天)\n${task.note || ""}`;
+    bar.textContent = task.note ? `${task.name.replace(/^\d+\.\s*/, "")} · ${task.note}` : task.name;
+
+    const hLeft = document.createElement("div");
+    hLeft.className = "handle left";
+    const hRight = document.createElement("div");
+    hRight.className = "handle right";
+    bar.appendChild(hLeft);
+    bar.appendChild(hRight);
+
+    attachDrag(bar, hLeft, hRight, track, task);
+    track.appendChild(bar);
+
+    row.appendChild(label);
+    row.appendChild(track);
+    body.appendChild(row);
+  });
+}
+
+function attachDrag(bar, hLeft, hRight, track, task) {
+  let mode = null; // "move" | "left" | "right"
+  let startX = 0;
+  let trackWidth = 1;
+  let origStart = task.start;
+  let origEnd = task.end;
+  let lastDelta = 0;
+  let moved = false;
+
+  const onDown = (e, m) => {
+    e.stopPropagation();
+    e.preventDefault();
+    mode = m;
+    startX = e.clientX;
+    trackWidth = Math.max(1, track.getBoundingClientRect().width);
+    origStart = task.start;
+    origEnd = task.end;
+    lastDelta = 0;
+    moved = false;
+    bar.classList.add("dragging");
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const onMove = e => {
+    const dx = e.clientX - startX;
+    const deltaDays = Math.round((dx / trackWidth) * TOTAL_DAYS);
+    if (deltaDays === lastDelta) return;
+    lastDelta = deltaDays;
+    moved = true;
+
+    if (mode === "move") {
+      let ns = addDays(origStart, deltaDays);
+      let ne = addDays(origEnd, deltaDays);
+      if (diffDays(TIMELINE_START, ns) < 0) {
+        const shift = -diffDays(TIMELINE_START, ns);
+        ns = addDays(ns, shift);
+        ne = addDays(ne, shift);
+      }
+      if (diffDays(ne, TIMELINE_END) < 0) {
+        const shift = diffDays(ne, TIMELINE_END);
+        ns = addDays(ns, shift);
+        ne = addDays(ne, shift);
+      }
+      task.start = ns;
+      task.end = ne;
+    } else if (mode === "left") {
+      let ns = addDays(origStart, deltaDays);
+      if (diffDays(TIMELINE_START, ns) < 0) ns = TIMELINE_START;
+      if (diffDays(ns, origEnd) < 1) ns = addDays(origEnd, -1);
+      task.start = ns;
+    } else if (mode === "right") {
+      let ne = addDays(origEnd, deltaDays);
+      if (diffDays(ne, TIMELINE_END) < 0) ne = TIMELINE_END;
+      if (diffDays(origStart, ne) < 1) ne = addDays(origStart, 1);
+      task.end = ne;
+    }
+    renderBody();
+  };
+
+  const onUp = () => {
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+    if (moved) {
+      saveTasks();
+      showToast(`已更新：${task.name} (${task.start} ~ ${task.end})`);
+    }
+    mode = null;
+  };
+
+  bar.addEventListener("mousedown", e => onDown(e, "move"));
+  hLeft.addEventListener("mousedown", e => onDown(e, "left"));
+  hRight.addEventListener("mousedown", e => onDown(e, "right"));
+  bar.addEventListener("dblclick", () => openModal(task.id));
+}
+
+function openModal(id) {
+  editingId = id;
+  const modal = document.getElementById("modalBackdrop");
+  const isNew = id === null;
+  document.getElementById("modalTitle").textContent = isNew ? "新增 Milestone" : "编辑 Milestone";
+  document.getElementById("btnDelete").style.visibility = isNew ? "hidden" : "visible";
+
+  const t = isNew
+    ? { name: "", start: "2027-02-01", end: "2027-02-15", owner: "", status: "todo", color: "#38bdf8", note: "" }
+    : tasks.find(x => x.id === id);
+
+  document.getElementById("fName").value = t.name;
+  document.getElementById("fStart").value = t.start;
+  document.getElementById("fEnd").value = t.end;
+  document.getElementById("fOwner").value = t.owner || "";
+  document.getElementById("fStatus").value = t.status || "todo";
+  document.getElementById("fColor").value = t.color || "#38bdf8";
+  document.getElementById("fNote").value = t.note || "";
+  modal.classList.add("open");
+}
+function closeModal() {
+  document.getElementById("modalBackdrop").classList.remove("open");
+}
+
+document.getElementById("btnAdd").onclick = () => openModal(null);
+document.getElementById("btnCancel").onclick = closeModal;
+document.getElementById("modalBackdrop").onclick = e => { if (e.target.id === "modalBackdrop") closeModal(); };
+
+document.getElementById("btnSave").onclick = () => {
+  const name = document.getElementById("fName").value.trim() || "未命名阶段";
+  let start = document.getElementById("fStart").value;
+  let end = document.getElementById("fEnd").value;
+  if (diffDays(start, end) < 0) [start, end] = [end, start];
+  const payload = {
+    name,
+    start,
+    end,
+    owner: document.getElementById("fOwner").value.trim(),
+    status: document.getElementById("fStatus").value,
+    color: document.getElementById("fColor").value,
+    note: document.getElementById("fNote").value.trim()
+  };
+  if (editingId === null) {
+    const nextId = tasks.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+    tasks.push({ id: nextId, ...payload });
+  } else {
+    const idx = tasks.findIndex(x => x.id === editingId);
+    if (idx >= 0) tasks[idx] = { ...tasks[idx], ...payload };
+  }
+  saveTasks();
+  renderBody();
+  closeModal();
+  showToast("已保存 Milestone");
+};
+
+document.getElementById("btnDelete").onclick = () => {
+  if (editingId !== null) {
+    tasks = tasks.filter(x => x.id !== editingId);
+    saveTasks();
+    renderBody();
+    closeModal();
+    showToast("已删除 Milestone");
+  }
+};
+
+document.getElementById("btnReset").onclick = () => {
+  tasks = JSON.parse(JSON.stringify(DEFAULT_TASKS));
+  saveTasks();
+  renderBody();
+  showToast("已恢复默认计划");
+};
+
+document.getElementById("btnCopyMd").onclick = async () => {
+  const statusMap = { todo: "未开始", doing: "进行中", done: "已完成" };
+  let md = "| 阶段 | 开始日期 | 结束日期 | 负责人 | 状态 | 交付物 |\n| :--- | :---: | :---: | :---: | :---: | :--- |\n";
+  tasks.forEach(t => {
+    md += `| ${t.name} | ${t.start} | ${t.end} | ${t.owner || "待分配"} | ${statusMap[t.status]} | ${t.note || ""} |\n`;
+  });
+  try {
+    await navigator.clipboard.writeText(md);
+    showToast("已复制 Markdown 表格到剪贴板");
+  } catch (e) {
+    prompt("请手动复制 Markdown：", md);
+  }
+};
+
+document.getElementById("btnExportJson").onclick = () => {
+  const blob = new Blob([JSON.stringify({ deadline: DEADLINE_DATE, freeze: FREEZE_DATE, tasks }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "tiny-isp-timeline.json";
+  a.click();
+  showToast("已导出 tiny-isp-timeline.json");
+};
+
+renderScale();
+renderBody();
+</script>
+</body>
+</html>

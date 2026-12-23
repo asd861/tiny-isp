@@ -1,0 +1,56 @@
+# Tiny Tapeout project information
+project:
+  title:        "tiny-isp"
+  author:       "Chongxiang Zhao (NCSU)"
+  discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
+  description:  "Always-on multi-power-domain Mini-ISP streaming coprocessor (0-multiplier, 0-line-buffer)"
+  language:     "Verilog"
+  clock_hz:     24000000 # Nominal 24 MHz system clock
+
+  # How many tiles your design occupies? A single tile is about 167x108 uM.
+  tiles: "3x2"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2 or 8x2
+
+  # Your top module name must start with "tt_um_". Make it unique by including your github username:
+  top_module:  "tt_um_asd861_tiny_isp"
+
+  # List your project's source files here.
+  # Source files must be in ./src and you must list each source file separately, one per line.
+  # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
+  source_files:
+    - "project.v"
+
+# The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
+# This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
+pinout:
+  # Inputs
+  ui[0]: "pix_in[0] / scan_in"
+  ui[1]: "pix_in[1] / scan_en"
+  ui[2]: "pix_in[2]"
+  ui[3]: "pix_in[3]"
+  ui[4]: "cam_href / pix_valid"
+  ui[5]: "cam_vsync / frame_sync"
+  ui[6]: "vdd_ready"
+  ui[7]: "test_mode"
+
+  # Outputs
+  uo[0]: "cam_xclk"
+  uo[1]: "vid[0]"
+  uo[2]: "vid[1]"
+  uo[3]: "motion_irq"
+  uo[4]: "sys_active"
+  uo[5]: "scan_out"
+  uo[6]: "out_sof"
+  uo[7]: "out_valid"
+
+  # Bidirectional pins
+  uio[0]: "pix_out[0]"
+  uio[1]: "pix_out[1]"
+  uio[2]: "pix_out[2]"
+  uio[3]: "pix_out[3]"
+  uio[4]: "cfg_sck"
+  uio[5]: "cfg_sio"
+  uio[6]: "cap_energy_ok"
+  uio[7]: "cam_pclk / wake_irq"
+
+# Do not change!
+yaml_version: 6

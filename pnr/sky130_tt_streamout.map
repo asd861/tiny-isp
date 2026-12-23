@@ -1,0 +1,73 @@
+# Tiny Tapeout SKY130A Cadence Innovus streamOut Layer Map
+# Verified against sky130A.lyp and TinyTapeout/tt-support-tools precheck.py
+#
+# Key precheck invariants:
+#   1. DIEAREA -> 235/4 (prBoundary.boundary)
+#   2. Every PIN geometry emitted on BOTH .pin (datatype 16) AND .drawing (datatype 20)
+#      so pin_check.py AND pin_label_purposes_overlapping_drawing.rb.drc both pass.
+#   3. Pin/SPNET labels emitted on .label (datatype 5).
+#   4. NO met5 (72/*) or via4 (71/44) mapped (met5 is forbidden on Tiny Tapeout SKY130A).
+
+DIEAREA  ALL        235  4
+
+li1      NET        67   20
+li1      SPNET      67   20
+li1      PIN        67   16
+li1      PIN        67   20
+li1      FILL       67   20
+li1      VIA        67   20
+li1      VIAFILL    67   20
+NAME     li1/PIN    67   5
+NAME     li1/SPNET  67   5
+
+met1     NET        68   20
+met1     SPNET      68   20
+met1     PIN        68   16
+met1     PIN        68   20
+met1     FILL       68   20
+met1     VIA        68   20
+met1     VIAFILL    68   20
+NAME     met1/PIN   68   5
+NAME     met1/SPNET 68   5
+
+met2     NET        69   20
+met2     SPNET      69   20
+met2     PIN        69   16
+met2     PIN        69   20
+met2     FILL       69   20
+met2     VIA        69   20
+met2     VIAFILL    69   20
+NAME     met2/PIN   69   5
+NAME     met2/SPNET 69   5
+
+met3     NET        70   20
+met3     SPNET      70   20
+met3     PIN        70   16
+met3     PIN        70   20
+met3     FILL       70   20
+met3     VIA        70   20
+met3     VIAFILL    70   20
+NAME     met3/PIN   70   5
+NAME     met3/SPNET 70   5
+
+met4     NET        71   20
+met4     SPNET      71   20
+met4     PIN        71   16
+met4     PIN        71   20
+met4     FILL       71   20
+met4     VIA        71   20
+met4     VIAFILL    71   20
+NAME     met4/PIN   71   5
+NAME     met4/SPNET 71   5
+
+mcon     VIA        67   44
+mcon     VIAFILL    67   44
+
+via      VIA        68   44
+via      VIAFILL    68   44
+
+via2     VIA        69   44
+via2     VIAFILL    69   44
+
+via3     VIA        70   44
+via3     VIAFILL    70   44
