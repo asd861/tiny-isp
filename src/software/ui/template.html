@@ -1,0 +1,2431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>tiny-isp — Interactive AXI4-Stream &amp; Gamma Tone Demo</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --bg-deep: #0b1120;
+    --panel: #1e293b;
+    --panel-2: #263449;
+    --panel-3: #162033;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --dim: #64748b;
+    --accent: #38bdf8;
+    --accent-2: #0284c7;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --r-col: #f87171;
+    --g-col: #4ade80;
+    --b-col: #60a5fa;
+    --c0: #94a3b8;
+    --c1: #38bdf8;
+    --c2: #22c55e;
+    --c3: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+    font-size: 13px;
+  }
+  code, pre, .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  }
+
+  /* Error banner */
+  #js-errors {
+    display: none;
+    margin: 0;
+    padding: 12px 20px;
+    background: #450a0a;
+    color: #fecaca;
+    border-bottom: 2px solid var(--danger);
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  #js-errors.has-error { display: block; }
+
+  /* Header */
+  header {
+    padding: 14px 22px;
+    background: linear-gradient(135deg, #172554 0%, #0f172a 65%, #111c33 100%);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand h1 .chip-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.8);
+    display: inline-block;
+  }
+  .brand .sub {
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 2px;
+  }
+  .header-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    align-items: center;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 11px;
+    letter-spacing: 0.2px;
+    border: 1px solid var(--border);
+    background: var(--panel-3);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge.accent { background: rgba(56,189,248,0.14); color: #7dd3fc; border-color: rgba(56,189,248,0.45); }
+  .badge.ok { background: rgba(34,197,94,0.15); color: #86efac; border-color: rgba(34,197,94,0.45); }
+  .badge.fail { background: rgba(239,68,68,0.18); color: #fca5a5; border-color: rgba(239,68,68,0.5); }
+  .badge.warn { background: rgba(245,158,11,0.15); color: #fcd34d; border-color: rgba(245,158,11,0.45); }
+
+  main {
+    max-width: 1720px;
+    margin: 0 auto;
+    padding: 14px 18px 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .card-hd {
+    padding: 9px 14px;
+    background: var(--panel-3);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-title {
+    font-weight: 700;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: #cbd5e1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-title .num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px; height: 18px;
+    border-radius: 4px;
+    background: rgba(56,189,248,0.18);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .card-sub { color: var(--muted); font-size: 11px; }
+  .card-body { padding: 12px 14px; }
+
+  /* Buttons & controls */
+  button, select {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 5px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+  button:hover, select:hover { background: #334155; border-color: var(--accent); }
+  button.active {
+    background: #0284c7;
+    border-color: #38bdf8;
+    color: #fff;
+    font-weight: 600;
+  }
+  button.sm { padding: 3px 8px; font-size: 11px; border-radius: 6px; }
+  button.play-btn {
+    min-width: 72px;
+    font-weight: 600;
+    background: #0369a1;
+    border-color: var(--accent);
+    color: #fff;
+  }
+  button.play-btn.playing {
+    background: #15803d;
+    border-color: #4ade80;
+  }
+
+  /* Pipeline card */
+  .pipe-wrap {
+    padding: 8px 14px 10px;
+    overflow-x: auto;
+  }
+  #pipeline-svg {
+    width: 100%;
+    min-width: 820px;
+    height: 92px;
+    display: block;
+  }
+  .pipe-node { cursor: pointer; }
+  .pipe-node rect { transition: stroke 0.15s, fill 0.15s; }
+  .pipe-node:hover rect { stroke: #7dd3fc !important; }
+  .pipe-tap { cursor: pointer; }
+  .pipe-tap:hover .tap-pill { fill: #0369a1; stroke: #7dd3fc; }
+  .pipe-tap.selected .tap-pill { fill: #0284c7; stroke: #38bdf8; stroke-width: 2; }
+  .pipe-tap.selected .tap-line { stroke: #38bdf8; stroke-width: 4; }
+
+  /* Controls toolbar */
+  .controls-bar {
+    padding: 10px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    align-items: center;
+    background: #172135;
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ctrl-label {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  .seg-group {
+    display: inline-flex;
+    background: var(--bg-deep);
+    padding: 2px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    gap: 2px;
+  }
+  .seg-group button {
+    border: none;
+    background: transparent;
+    border-radius: 6px;
+    padding: 4px 9px;
+    color: var(--muted);
+  }
+  .seg-group button:hover { background: #1e293b; color: var(--text); }
+  .seg-group button.active {
+    background: #0284c7;
+    color: #fff;
+  }
+  .seg-group button.curve-0.active { background: #475569; }
+  .seg-group button.curve-1.active { background: #0284c7; }
+  .seg-group button.curve-2.active { background: #16a34a; }
+  .seg-group button.curve-3.active { background: #d97706; }
+
+  .scrubber-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 220px;
+    min-width: 210px;
+  }
+  input[type="range"] {
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  #frame-slider { flex: 1; min-width: 90px; }
+
+  /* Main 2-col stage + analytics grid */
+  .stage-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(360px, 1fr);
+    gap: 14px;
+    align-items: stretch;
+  }
+  @media (max-width: 1180px) {
+    .stage-grid { grid-template-columns: 1fr; }
+  }
+
+  /* Video viewport */
+  .viewport-area {
+    padding: 12px;
+    background: var(--bg-deep);
+    min-height: 330px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    overflow: auto;
+  }
+  .sbs-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    justify-content: center;
+    align-items: flex-start;
+    width: 100%;
+  }
+  .canvas-frame {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+  }
+  .canvas-frame .cap {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    font-size: 11px;
+    color: var(--muted);
+    padding: 0 2px;
+  }
+  .canvas-frame .cap strong { color: var(--text); font-weight: 600; }
+  .canvas-box {
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    background: #020617;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    line-height: 0;
+  }
+  .canvas-box canvas {
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    cursor: crosshair;
+  }
+  .split-overlay-tag {
+    position: absolute;
+    top: 6px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.82);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    pointer-events: none;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+  .split-overlay-tag.left { left: 6px; color: #d8b4fe; border-color: rgba(192, 132, 252, 0.55); }
+  .split-overlay-tag.right { left: calc(50% + 6px); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.55); }
+  .wipe-hint {
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .scene-meta-bar {
+    width: 100%;
+    padding: 7px 14px;
+    background: #131c31;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .pixel-readout {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: #e2e8f0;
+  }
+  .swatch {
+    width: 16px; height: 16px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.4);
+    display: inline-block;
+    vertical-align: middle;
+    background: #000;
+  }
+
+  /* Analytics right column */
+  .analytics-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .chart-card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  #tone-svg {
+    width: 100%;
+    height: 215px;
+    display: block;
+    cursor: crosshair;
+  }
+  .tone-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+  .tone-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+  }
+  .tone-legend i {
+    width: 12px; height: 3px; border-radius: 2px; display: inline-block;
+  }
+  #hist-canvas {
+    width: 100%;
+    height: 128px;
+    display: block;
+    background: var(--bg-deep);
+    border-radius: 6px;
+    border: 1px solid var(--border);
+  }
+  .hist-stats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .hist-stats b { color: var(--text); }
+
+  /* AXI4-Stream Inspector */
+  .inspector-toolbar {
+    padding: 8px 14px;
+    background: #172135;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .inspector-info {
+    padding: 7px 14px;
+    background: #111827;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 18px;
+    align-items: center;
+    font-size: 12px;
+  }
+  .kv { display: inline-flex; align-items: center; gap: 5px; }
+  .kv .k { color: var(--muted); font-size: 11px; }
+  .kv .v { color: var(--text); font-weight: 600; }
+  .wave-wrap {
+    padding: 10px 14px 6px;
+    background: var(--bg-deep);
+    position: relative;
+  }
+  #wave-canvas {
+    width: 100%;
+    height: 226px;
+    display: block;
+    cursor: pointer;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+  }
+  .wave-scroll-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  #wave-scroll { flex: 1; }
+
+  /* Raw .axis diff view */
+  .axis-diff-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding: 10px 14px 12px;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+  }
+  @media (max-width: 960px) {
+    .axis-diff-grid { grid-template-columns: 1fr; }
+  }
+  .axis-pane {
+    background: var(--bg-deep);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .axis-pane-hd {
+    padding: 5px 10px;
+    background: var(--panel-3);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .axis-pane-hd strong { color: #e2e8f0; }
+  .axis-lines {
+    padding: 6px 0;
+    max-height: 210px;
+    overflow-y: auto;
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+  .axis-line {
+    padding: 0 10px;
+    white-space: pre;
+    display: flex;
+    gap: 8px;
+    cursor: pointer;
+    border-left: 3px solid transparent;
+  }
+  .axis-line:hover { background: rgba(56,189,248,0.08); }
+  .axis-line.hdr { color: #64748b; cursor: default; }
+  .axis-line.selected {
+    background: rgba(56,189,248,0.16);
+    border-left-color: var(--accent);
+  }
+  .axis-line.changed .td-hex {
+    color: #fde68a;
+    background: rgba(245,158,11,0.2);
+    border-radius: 3px;
+    padding: 0 3px;
+  }
+  .axis-line .ln { color: #475569; min-width: 44px; text-align: right; user-select: none; }
+  .axis-line .td-hex { color: #e2e8f0; font-weight: 600; }
+  .axis-line .cmt { color: #64748b; }
+  .flag-sof { color: #38bdf8; font-weight: 700; }
+  .flag-raw { color: #c084fc; font-weight: 700; }
+  .flag-eol { color: #fb923c; font-weight: 700; }
+
+  /* Verification dashboard */
+  .verify-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 14px;
+  }
+  @media (max-width: 1100px) {
+    .verify-grid { grid-template-columns: 1fr; }
+  }
+  .tbl-wrap {
+    max-height: 290px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-deep);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+  th, td {
+    text-align: left;
+    padding: 6px 9px;
+    border-bottom: 1px solid #1e293b;
+    vertical-align: top;
+  }
+  th {
+    position: sticky;
+    top: 0;
+    background: var(--panel-3);
+    color: var(--muted);
+    font-weight: 600;
+    z-index: 1;
+    border-bottom: 1px solid var(--border);
+  }
+  .pill-pass {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    background: rgba(34,197,94,0.18);
+    color: #86efac;
+    border: 1px solid rgba(34,197,94,0.45);
+  }
+  .pill-fail {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    background: rgba(239,68,68,0.2);
+    color: #fca5a5;
+    border: 1px solid rgba(239,68,68,0.5);
+  }
+  .cmd-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .cmd-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 10px;
+    background: var(--bg-deep);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+  }
+  .cmd-box code {
+    font-size: 11.5px;
+    color: #bae6fd;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  /* How it works explainer */
+  .edu-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  @media (max-width: 1100px) {
+    .edu-grid { grid-template-columns: 1fr; }
+  }
+  .edu-box {
+    background: var(--bg-deep);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 12px 14px;
+  }
+  .edu-box h3 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .edu-box p {
+    margin: 6px 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .bit-strip {
+    display: grid;
+    grid-template-columns: repeat(16, 1fr);
+    gap: 2px;
+    margin: 8px 0 4px;
+  }
+  .bit-cell {
+    text-align: center;
+    border-radius: 4px;
+    padding: 4px 0;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid transparent;
+  }
+  .bit-cell.r { background: rgba(239,68,68,0.22); border-color: rgba(248,113,113,0.55); color: #fecaca; }
+  .bit-cell.g { background: rgba(34,197,94,0.22); border-color: rgba(74,222,128,0.55); color: #bbf7d0; }
+  .bit-cell.b { background: rgba(59,130,246,0.22); border-color: rgba(96,165,250,0.55); color: #bfdbfe; }
+  .bit-idx {
+    display: grid;
+    grid-template-columns: repeat(16, 1fr);
+    gap: 2px;
+    text-align: center;
+    font-size: 9px;
+    color: var(--dim);
+    margin-bottom: 6px;
+  }
+  .bit-groups {
+    display: grid;
+    grid-template-columns: 5fr 6fr 5fr;
+    gap: 4px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+  .bit-groups .rg { color: var(--r-col); border-top: 2px solid var(--r-col); padding-top: 3px; }
+  .bit-groups .gg { color: var(--g-col); border-top: 2px solid var(--g-col); padding-top: 3px; }
+  .bit-groups .bg { color: var(--b-col); border-top: 2px solid var(--b-col); padding-top: 3px; }
+
+  .formula-tbl td { padding: 4px 6px; font-size: 11px; }
+  .signal-pill {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    margin-right: 4px;
+  }
+  .sp-sof { background: rgba(56,189,248,0.2); color: #7dd3fc; }
+  .sp-raw { background: rgba(192,132,252,0.2); color: #d8b4fe; }
+  .sp-eol { background: rgba(251,146,60,0.2); color: #fdba74; }
+
+  footer {
+    text-align: center;
+    color: var(--dim);
+    font-size: 11px;
+    padding: 8px 16px 24px;
+  }
+</style>
+</head>
+<body>
+<pre id="js-errors"></pre>
+
+<header>
+  <div class="brand">
+    <h1><span class="chip-dot"></span>tiny-isp &mdash; Interactive Golden-Model Explorer</h1>
+    <div class="sub">SKY130 Mini-ISP Streaming ASIC (<span class="mono">tt_um_asd861_tiny_isp</span>) &bull; AXI4-Stream Video (RGB565) &bull; Multiplier-Free Piecewise Tone Curves</div>
+  </div>
+  <div class="header-badges" id="header-badges">
+    <span class="badge accent">0 Multipliers</span>
+    <span class="badge accent">0 Line Buffers</span>
+    <span class="badge accent">II = 1 px/clk</span>
+    <span class="badge" id="hdr-status-badge">Loading&hellip;</span>
+  </div>
+</header>
+
+<main>
+  <!-- 1. Animated Pipeline Diagram -->
+  <section class="card">
+    <div class="card-hd">
+      <div class="card-title"><span class="num">1</span>Dataflow Pipeline &amp; Trace Taps</div>
+      <div class="card-sub">Click a stage or AXI4-Stream link to inspect that tap in Section 4</div>
+    </div>
+    <div class="pipe-wrap">
+      <svg id="pipeline-svg" viewBox="0 0 1120 92" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+          </marker>
+          <marker id="arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+          </marker>
+        </defs>
+
+        <!-- Source -->
+        <g class="pipe-node" data-tap="0">
+          <rect x="8" y="18" width="128" height="54" rx="9" fill="#162033" stroke="#475569" stroke-width="1.5"/>
+          <text x="72" y="40" text-anchor="middle" fill="#f1f5f9" font-size="12" font-weight="700">Video Source</text>
+          <text x="72" y="56" text-anchor="middle" fill="#94a3b8" font-size="10">RGB888 frames</text>
+        </g>
+
+        <line x1="136" y1="45" x2="174" y2="45" stroke="#64748b" stroke-width="2" marker-end="url(#arr-muted)"/>
+
+        <!-- Bridge encode -->
+        <g class="pipe-node" data-tap="0">
+          <rect x="176" y="16" width="178" height="58" rx="9" fill="#1e293b" stroke="#0ea5e9" stroke-width="1.6"/>
+          <text x="265" y="37" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="700">general.bridge</text>
+          <text x="265" y="52" text-anchor="middle" fill="#f1f5f9" font-size="11">encode &rarr; RGB565</text>
+          <text x="265" y="66" text-anchor="middle" fill="#64748b" font-size="9.5">SOF / LEFT_RAW / EOL</text>
+        </g>
+
+        <!-- Tap 0 AXIS link -->
+        <g class="pipe-tap selected" id="pipe-tap-0" data-tap="0">
+          <line class="tap-line" x1="354" y1="45" x2="494" y2="45" stroke="#38bdf8" stroke-width="3" marker-end="url(#arr-cyan)"/>
+          <rect class="tap-pill" x="378" y="12" width="90" height="21" rx="10" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2"/>
+          <text x="423" y="26" text-anchor="middle" fill="#e0f2fe" font-size="10" font-weight="700">Tap 0 &bull; AXIS</text>
+          <text x="423" y="64" text-anchor="middle" fill="#94a3b8" font-size="9.5" class="mono">stage0_bridge_out</text>
+        </g>
+
+        <!-- Gamma stage -->
+        <g class="pipe-node" data-tap="1">
+          <rect x="496" y="14" width="184" height="62" rx="9" fill="#1e293b" stroke="#22c55e" stroke-width="1.8"/>
+          <text x="588" y="35" text-anchor="middle" fill="#86efac" font-size="12" font-weight="700">spu_gamma_tone</text>
+          <text x="588" y="50" text-anchor="middle" fill="#f1f5f9" font-size="11" id="pipe-curve-lbl">sel=2 Night Vision</text>
+          <text x="588" y="66" text-anchor="middle" fill="#64748b" font-size="9.5">6-bit shift/add &bull; 0 mult</text>
+        </g>
+
+        <!-- Tap 1 AXIS link -->
+        <g class="pipe-tap" id="pipe-tap-1" data-tap="1">
+          <line class="tap-line" x1="680" y1="45" x2="820" y2="45" stroke="#64748b" stroke-width="3" marker-end="url(#arr-cyan)"/>
+          <rect class="tap-pill" x="704" y="12" width="90" height="21" rx="10" fill="#0f172a" stroke="#64748b" stroke-width="1.2"/>
+          <text x="749" y="26" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="700">Tap 1 &bull; AXIS</text>
+          <text x="749" y="64" text-anchor="middle" fill="#94a3b8" font-size="9.5" id="pipe-tap1-file" class="mono">stage1_gamma_sel2</text>
+        </g>
+
+        <!-- Bridge decode -->
+        <g class="pipe-node" data-tap="2">
+          <rect x="822" y="16" width="160" height="58" rx="9" fill="#1e293b" stroke="#0ea5e9" stroke-width="1.6"/>
+          <text x="902" y="37" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="700">general.bridge</text>
+          <text x="902" y="52" text-anchor="middle" fill="#f1f5f9" font-size="11">decode &rarr; RGB888</text>
+          <text x="902" y="66" text-anchor="middle" fill="#64748b" font-size="9.5">bit-replication expand</text>
+        </g>
+
+        <line x1="982" y1="45" x2="1008" y2="45" stroke="#64748b" stroke-width="2" marker-end="url(#arr-muted)"/>
+
+        <!-- Output -->
+        <g class="pipe-node" data-tap="2">
+          <rect x="1010" y="18" width="102" height="54" rx="9" fill="#162033" stroke="#475569" stroke-width="1.5"/>
+          <text x="1061" y="40" text-anchor="middle" fill="#f1f5f9" font-size="12" font-weight="700">Video Out</text>
+          <text x="1061" y="56" text-anchor="middle" fill="#94a3b8" font-size="10">GIF / Sprite</text>
+        </g>
+
+        <!-- Split tap chip under spu_gamma_tone -->
+        <g class="pipe-tap" id="pipe-tap-2" data-tap="2">
+          <rect class="tap-pill" x="515" y="75" width="146" height="16" rx="8" fill="#1e1b4b" stroke="#a78bfa" stroke-width="1"/>
+          <text x="588" y="86" text-anchor="middle" fill="#ddd6fe" font-size="9.2" font-weight="700">Tap 2: split_gamma (LEFT_RAW)</text>
+        </g>
+
+        <!-- Animated flowing beats layer -->
+        <g id="pipe-beats-layer"></g>
+      </svg>
+    </div>
+  </section>
+
+  <!-- 2. Controls + 3. Video Stage + Charts -->
+  <section class="card">
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-label">Scene</span>
+        <select id="scene-select"></select>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Tone Curve</span>
+        <div class="seg-group" id="curve-btns">
+          <button class="curve-0" data-curve="0">0 Linear</button>
+          <button class="curve-1" data-curve="1">1 sRGB</button>
+          <button class="curve-2" data-curve="2">2 Night Vision</button>
+          <button class="curve-3" data-curve="3">3 High-Contrast S</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">View</span>
+        <div class="seg-group" id="view-btns">
+          <button data-view="sbs">Side-by-Side</button>
+          <button data-view="wipe">Wipe Slider</button>
+          <button data-view="split">Hardware Split</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <button id="play-btn" class="play-btn">&#9654; Play</button>
+      </div>
+
+      <div class="scrubber-wrap">
+        <span class="ctrl-label">Frame</span>
+        <input id="frame-slider" type="range" min="0" max="0" value="0" />
+        <span id="frame-readout" class="mono" style="min-width:56px;text-align:right;">0 / 0</span>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Speed</span>
+        <select id="speed-select">
+          <option value="0.25">0.25&times;</option>
+          <option value="0.5">0.5&times;</option>
+          <option value="1" selected>1&times; (12 fps)</option>
+          <option value="2">2&times;</option>
+        </select>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Zoom</span>
+        <select id="zoom-select">
+          <option value="1">1&times;</option>
+          <option value="2">2&times;</option>
+          <option value="3" selected>3&times;</option>
+          <option value="4">4&times;</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <div class="stage-grid">
+    <!-- Left: Video Viewer -->
+    <section class="card" style="display:flex;flex-direction:column;">
+      <div class="card-hd">
+        <div class="card-title"><span class="num">2</span>Video Viewport <span id="viewport-mode-tag" class="badge accent" style="margin-left:4px;">Side-by-Side</span></div>
+        <div class="card-sub">Hover pixel to inspect &bull; Click pixel to jump AXI4-Stream waveform to that beat</div>
+      </div>
+      <div class="viewport-area" id="viewport-area">
+        <!-- Populated dynamically by renderVideo() -->
+      </div>
+      <div class="scene-meta-bar">
+        <span id="scene-desc"></span>
+        <span class="pixel-readout" id="video-pixel-readout">
+          <span class="swatch" id="vid-swatch"></span>
+          <span class="mono" id="vid-px-text">Move cursor over image or waveform</span>
+        </span>
+      </div>
+    </section>
+
+    <!-- Right: Tone Curve + Histogram -->
+    <div class="analytics-col">
+      <section class="card chart-card">
+        <div class="card-hd">
+          <div class="card-title"><span class="num">3</span>Tone-Curve Transfer (6-bit)</div>
+          <div class="card-sub mono" id="tone-hover-readout">Hover curve: v &rarr; f(v)</div>
+        </div>
+        <div class="card-body" style="padding:10px 12px 10px;">
+          <svg id="tone-svg" viewBox="0 0 380 215" preserveAspectRatio="xMidYMid meet"></svg>
+          <div class="tone-legend" id="tone-legend">
+            <span data-curve="0"><i style="background:#94a3b8"></i>0 Linear</span>
+            <span data-curve="1"><i style="background:#38bdf8"></i>1 sRGB</span>
+            <span data-curve="2"><i style="background:#22c55e"></i>2 Night Vision</span>
+            <span data-curve="3"><i style="background:#f59e0b"></i>3 High-Contrast S</span>
+            <span style="cursor:default;"><i style="border-top:2px dashed #475569;background:transparent;"></i>Identity</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-hd">
+          <div class="card-title">Luma Histogram (Before vs After)</div>
+          <div class="card-sub">Current frame (0&ndash;255)</div>
+        </div>
+        <div class="card-body" style="padding:10px 12px;">
+          <canvas id="hist-canvas" width="520" height="140"></canvas>
+          <div class="hist-stats" id="hist-stats">
+            <span>Input mean: <b>&mdash;</b></span>
+            <span>Output mean: <b>&mdash;</b></span>
+            <span>Delta: <b>&mdash;</b></span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 4. AXI4-Stream Inspector -->
+  <section class="card">
+    <div class="card-hd">
+      <div class="card-title"><span class="num">4</span>AXI4-Stream Video Inspector (Frame 0, Real <span class="mono">.axis</span> Trace)</div>
+      <div class="card-sub" id="tap-file-sub">Loaded from trace file</div>
+    </div>
+
+    <div class="inspector-toolbar">
+      <div class="ctrl-group">
+        <span class="ctrl-label">Tap</span>
+        <div class="seg-group" id="tap-btns">
+          <button data-tap="0">Tap 0: Bridge Out</button>
+          <button data-tap="1">Tap 1: Gamma Out</button>
+          <button data-tap="2">Tap 2: Split Run</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group" style="flex-wrap:wrap;">
+        <button class="sm" id="wave-jump-sof">Jump SOF (0)</button>
+        <button class="sm" id="wave-jump-split">Jump Split X</button>
+        <button class="sm" id="wave-jump-eol">Jump EOL</button>
+        <button class="sm" id="wave-zoom-out">&minus; Zoom</button>
+        <button class="sm" id="wave-zoom-in">+ Zoom</button>
+        <button class="sm" id="wave-stall-toggle" title="Visualize TVALID bubbles and TREADY backpressure">Show Stalls: Off</button>
+      </div>
+    </div>
+
+    <div class="inspector-info mono" id="beat-info-bar">
+      <span class="kv"><span class="k">BEAT</span><span class="v" id="bi-idx">0</span></span>
+      <span class="kv"><span class="k">XY</span><span class="v" id="bi-xy">(0, 0)</span></span>
+      <span class="kv"><span class="k">TDATA</span><span class="v" id="bi-hex">0x0000</span></span>
+      <span class="kv"><span class="k">RGB565</span><span class="v" id="bi-565">R5=0 G6=0 B5=0</span></span>
+      <span class="kv"><span class="k">RGB888</span><span class="v" id="bi-888">(0, 0, 0)</span></span>
+      <span class="swatch" id="bi-swatch"></span>
+      <span class="kv"><span class="k">SOF</span><span class="v" id="bi-sof">1</span></span>
+      <span class="kv"><span class="k">LEFT_RAW</span><span class="v" id="bi-raw">0</span></span>
+      <span class="kv"><span class="k">EOL</span><span class="v" id="bi-eol">0</span></span>
+      <span class="kv" id="bi-changed-kv"><span class="k">STAGE &Delta;</span><span class="v" id="bi-delta">&mdash;</span></span>
+    </div>
+
+    <div class="wave-wrap">
+      <canvas id="wave-canvas"></canvas>
+      <div class="wave-scroll-row">
+        <span>Beat scroll</span>
+        <input id="wave-scroll" type="range" min="0" max="100" value="0" />
+        <span class="mono" id="wave-range-lbl">Beats 0..19</span>
+      </div>
+    </div>
+
+    <div class="axis-diff-grid">
+      <div class="axis-pane">
+        <div class="axis-pane-hd">
+          <strong id="axis-in-title">Input: stage0_bridge_out.axis</strong>
+          <span class="mono">TDATA TUSER TLAST # coords</span>
+        </div>
+        <div class="axis-lines mono" id="axis-in-lines"></div>
+      </div>
+      <div class="axis-pane">
+        <div class="axis-pane-hd">
+          <strong id="axis-out-title">Output: stage1_gamma_sel2.axis</strong>
+          <span class="mono" style="color:#fcd34d;">Amber = TDATA changed</span>
+        </div>
+        <div class="axis-lines mono" id="axis-out-lines"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Verification Dashboard -->
+  <section class="card">
+    <div class="card-hd">
+      <div class="card-title"><span class="num">5</span>Verification Dashboard (<span class="mono">out/report.json</span>)</div>
+      <div class="card-sub" id="verify-summary-sub">&mdash;</div>
+    </div>
+    <div class="card-body">
+      <div class="verify-grid">
+        <div>
+          <div style="font-weight:700;font-size:12px;margin-bottom:6px;color:#cbd5e1;">Self-Checks (a&ndash;g)</div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr><th>Status</th><th>Scene</th><th>Check</th><th>Detail</th></tr>
+              </thead>
+              <tbody id="checks-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <div style="font-weight:700;font-size:12px;margin-bottom:6px;color:#cbd5e1;">Generated Artifacts &amp; SHA-256</div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr><th>Path</th><th>Type</th><th>Beats</th><th>Size</th><th>SHA-256</th></tr>
+              </thead>
+              <tbody id="files-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="cmd-list" id="cmd-list"></div>
+    </div>
+  </section>
+
+  <!-- 6. How it Works Explainer -->
+  <section class="card">
+    <div class="card-hd">
+      <div class="card-title"><span class="num">6</span>How It Works &mdash; ISP &amp; AXI4-Stream Essentials</div>
+      <div class="card-sub">Live RGB565 bit diagram updates with the inspected beat above</div>
+    </div>
+    <div class="card-body">
+      <div class="edu-grid">
+        <!-- RGB565 bit diagram -->
+        <div class="edu-box">
+          <h3>RGB565 16-bit Pixel Word <span class="mono" id="edu-hex" style="color:var(--accent);font-size:12px;">0x0000</span></h3>
+          <div class="bit-groups">
+            <div class="rg">R[4:0] &bull; 5 bits</div>
+            <div class="gg">G[5:0] &bull; 6 bits</div>
+            <div class="bg">B[4:0] &bull; 5 bits</div>
+          </div>
+          <div class="bit-strip mono" id="edu-bit-strip"></div>
+          <div class="bit-idx mono" id="edu-bit-idx"></div>
+          <p>
+            Human vision is most sensitive to green luminance, so green gets <b>6 bits</b> while red and blue get <b>5 bits</b>.
+            Packing back to RGB888 uses bit-replication (no multiply):
+            <code style="color:#fecaca;">R8=(R5&lt;&lt;3)|(R5&gt;&gt;2)</code>,
+            <code style="color:#bbf7d0;">G8=(G6&lt;&lt;2)|(G6&gt;&gt;4)</code>,
+            <code style="color:#bfdbfe;">B8=(B5&lt;&lt;3)|(B5&gt;&gt;2)</code>.
+          </p>
+        </div>
+
+        <!-- Beat order & sideband signals -->
+        <div class="edu-box">
+          <h3>Beat Order &amp; Sideband Flags</h3>
+          <p>One AXI4-Stream beat carries exactly one pixel in <b>frame-major &rarr; row-major &rarr; left-to-right</b> raster order:</p>
+          <svg viewBox="0 0 320 94" style="width:100%;height:94px;display:block;margin:4px 0;">
+            <rect x="6" y="8" width="308" height="78" rx="6" fill="#0f172a" stroke="#334155"/>
+            <g font-size="9" font-family="monospace">
+              <rect x="16" y="18" width="60" height="22" rx="3" fill="#0284c7" stroke="#38bdf8"/>
+              <text x="46" y="32" text-anchor="middle" fill="#fff" font-weight="700">0: SOF=1</text>
+              <rect x="82" y="18" width="54" height="22" rx="3" fill="#1e293b" stroke="#475569"/>
+              <text x="109" y="32" text-anchor="middle" fill="#cbd5e1">1</text>
+              <rect x="142" y="18" width="44" height="22" rx="3" fill="#1e293b" stroke="#475569"/>
+              <text x="164" y="32" text-anchor="middle" fill="#94a3b8">&hellip;</text>
+              <rect x="192" y="18" width="54" height="22" rx="3" fill="#1e293b" stroke="#475569"/>
+              <text x="219" y="32" text-anchor="middle" fill="#cbd5e1">w-2</text>
+              <rect x="252" y="18" width="54" height="22" rx="3" fill="#9a3412" stroke="#fb923c"/>
+              <text x="279" y="32" text-anchor="middle" fill="#fff" font-weight="700">EOL=1</text>
+
+              <rect x="16" y="48" width="60" height="22" rx="3" fill="#3b0764" stroke="#c084fc"/>
+              <text x="46" y="62" text-anchor="middle" fill="#f3e8ff">RAW=1</text>
+              <rect x="82" y="48" width="54" height="22" rx="3" fill="#3b0764" stroke="#c084fc"/>
+              <text x="109" y="62" text-anchor="middle" fill="#f3e8ff">RAW=1</text>
+              <line x1="140" y1="14" x2="140" y2="76" stroke="#c084fc" stroke-dasharray="3,2" stroke-width="1.2"/>
+              <text x="220" y="62" text-anchor="middle" fill="#94a3b8">row y+1 &rarr; ISP active</text>
+              <text x="140" y="83" text-anchor="middle" fill="#c084fc" font-size="8.5">split_x = W/2</text>
+            </g>
+          </svg>
+          <p>
+            <span class="signal-pill sp-sof">TUSER[0] SOF</span>1 only on pixel (0,0) of each frame.<br/>
+            <span class="signal-pill sp-raw">TUSER[1] LEFT_RAW</span>1 &rArr; ISP stages pass <code>TDATA</code> untouched for zero-skew hardware split-screen.<br/>
+            <span class="signal-pill sp-eol">TLAST EOL</span>1 only on the last pixel (<code>x = W&minus;1</code>) of every row.
+          </p>
+        </div>
+
+        <!-- Why multiplier-free -->
+        <div class="edu-box">
+          <h3>Why Gamma Is Multiplier-Free &amp; ROM-Free</h3>
+          <p>
+            On Tiny Tapeout SKY130 silicon, a floating-point <code>v^(1/2.2)</code> or 65K-entry ROM would blow the area budget.
+            Instead, <code>spu_gamma_tone</code> expands R/B to 6 bits (<code>R6=(R5&lt;&lt;1)|(R5&gt;&gt;4)</code>) and runs a
+            <b>4-segment piecewise shift-and-add</b> curve in combinational logic (1 pixel/clock, 0 multipliers, 0 line buffers):
+          </p>
+          <table class="formula-tbl mono">
+            <tr><td style="color:#94a3b8;font-weight:700;">sel 0</td><td>Linear: <code>f(v) = v</code></td></tr>
+            <tr><td style="color:#38bdf8;font-weight:700;">sel 1</td><td>sRGB: slopes <code>2&times;, 1.25&times;, 0.75&times;, 0.625&times;</code> (shifts only)</td></tr>
+            <tr><td style="color:#22c55e;font-weight:700;">sel 2</td><td>Night: <code>&lt;8: 4v</code>; <code>&lt;24: 32+(v-8)</code>; <code>else: min(63, 48+((v-24)&gt;&gt;1))</code></td></tr>
+            <tr><td style="color:#f59e0b;font-weight:700;">sel 3</td><td>S-curve: <code>&lt;16: v&gt;&gt;1</code>; <code>&lt;48: 8+1.5(v-16)</code>; <code>else: 56+((v-48)&gt;&gt;1)</code></td></tr>
+          </table>
+          <p>A 64-entry LUT equals the formula for every input, and R/B shift right by 1 to stay hue-neutral.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  tiny-isp self-contained offline golden-model viewer &bull; zero external network requests &bull; Python 3.6.8 + Pillow 5.1.1 &bull; Tiny Tapeout TTSKY27a
+</footer>
+
+<script>
+// Error trap before anything else runs
+(function () {
+  var box = document.getElementById("js-errors");
+  function showErr(msg) {
+    box.className = "has-error";
+    box.textContent += (box.textContent ? "\n" : "") + msg;
+  }
+  window.onerror = function (message, source, lineno, colno, err) {
+    showErr("JS Error: " + message + " (" + (source || "inline") + ":" + lineno + ":" + colno + ")" + (err && err.stack ? "\n" + err.stack : ""));
+  };
+  window.addEventListener("unhandledrejection", function (ev) {
+    showErr("Unhandled Promise Rejection: " + (ev.reason && ev.reason.stack ? ev.reason.stack : ev.reason));
+  });
+})();
+
+window.DEMO = /*__DEMO_JSON__*/null;
+
+(function () {
+  "use strict";
+
+  var DEMO = window.DEMO;
+  if (!DEMO || !DEMO.scenes || !DEMO.scenes.length) {
+    var box = document.getElementById("js-errors");
+    box.className = "has-error";
+    box.textContent = "window.DEMO payload is missing or empty.";
+    return;
+  }
+
+  var CURVE_COLORS = { 0: "#94a3b8", 1: "#38bdf8", 2: "#22c55e", 3: "#f59e0b" };
+  var FPS_BASE = 12;
+
+  var state = {
+    sceneIdx: 0,
+    curve: DEMO.scenes[0].recommended_curve,
+    view: "sbs",   // "sbs" | "wipe" | "split"
+    tap: 1,        // 0 = bridge out, 1 = gamma out, 2 = split run
+    frame: 0,
+    playing: true,
+    speed: 1,
+    zoom: 3,
+    wipePos: 0.5,
+    hoverBeat: null,      // beat index in frame 0 (0..w*h-1)
+    selectedBeat: 0,      // beat index in frame 0
+    waveStart: 0,         // first beat shown in waveform
+    waveCount: 20,        // number of beats visible in waveform
+    showStalls: false,
+    toneHoverV: null,
+  };
+
+  // Decoded Image caches: spriteCache[sceneName][key] = Image
+  var spriteCache = {};
+  // Offscreen canvas for pixel reading (histogram)
+  var offCanvasIn = document.createElement("canvas");
+  var offCtxIn = offCanvasIn.getContext("2d");
+  var offCanvasOut = document.createElement("canvas");
+  var offCtxOut = offCanvasOut.getContext("2d");
+
+  // Active video canvas refs
+  var canvasIn = document.createElement("canvas");
+  var canvasOut = document.createElement("canvas");
+  var canvasSingle = document.createElement("canvas");
+
+  // Animation timers
+  var lastFrameTs = 0;
+  var playAccum = 0;
+  var pipePhase = 0;
+  var isDraggingWipe = false;
+  var histDirty = true;
+
+  // Helpers
+  function curScene() { return DEMO.scenes[state.sceneIdx]; }
+
+  function decodeTdata(tapObj, idx) {
+    var o = idx * 4;
+    return parseInt(tapObj.tdata.slice(o, o + 4), 16);
+  }
+  function decodeTdataHex(tapObj, idx) {
+    var o = idx * 4;
+    return tapObj.tdata.slice(o, o + 4);
+  }
+  function decodeTuser(tapObj, idx) {
+    return parseInt(tapObj.tuser.charAt(idx), 16);
+  }
+  function decodeTlast(tapObj, idx) {
+    return tapObj.tlast.charAt(idx) === "1" ? 1 : 0;
+  }
+  function rgb565ToParts(td) {
+    var r5 = (td >> 11) & 0x1F;
+    var g6 = (td >> 5) & 0x3F;
+    var b5 = td & 0x1F;
+    var r8 = (r5 << 3) | (r5 >> 2);
+    var g8 = (g6 << 2) | (g6 >> 4);
+    var b8 = (b5 << 3) | (b5 >> 2);
+    return { r5: r5, g6: g6, b5: b5, r8: r8, g8: g8, b8: b8 };
+  }
+  function activeTapObj() {
+    var sc = curScene();
+    if (state.tap === 0) return sc.taps.bridge;
+    if (state.tap === 2) return sc.taps.split;
+    return sc.taps.gamma[String(state.curve)];
+  }
+  function activeOutTapObj() {
+    var sc = curScene();
+    if (state.tap === 2) return sc.taps.split;
+    return sc.taps.gamma[String(state.curve)];
+  }
+
+  function loadSpriteImages(sceneObj, doneCb) {
+    if (spriteCache[sceneObj.name] && spriteCache[sceneObj.name]._ready) {
+      if (doneCb) doneCb();
+      return;
+    }
+    var bucket = { _ready: false, input: null, split: null, outputs: {} };
+    spriteCache[sceneObj.name] = bucket;
+    var keys = [
+      { key: "input", uri: sceneObj.input_sprite },
+      { key: "split", uri: sceneObj.split_sprite },
+    ];
+    for (var s = 0; s < 4; s++) {
+      keys.push({ key: "out_" + s, uri: sceneObj.output_sprites[String(s)] });
+    }
+    var remaining = keys.length;
+    keys.forEach(function (item) {
+      var img = new Image();
+      img.onload = function () {
+        if (item.key === "input") bucket.input = img;
+        else if (item.key === "split") bucket.split = img;
+        else bucket.outputs[item.key.slice(4)] = img;
+        remaining -= 1;
+        if (remaining === 0) {
+          bucket._ready = true;
+          histDirty = true;
+          if (doneCb) doneCb();
+        }
+      };
+      img.onerror = function () {
+        remaining -= 1;
+        if (remaining === 0) {
+          bucket._ready = true;
+          if (doneCb) doneCb();
+        }
+      };
+      img.src = item.uri;
+    });
+  }
+
+  // Hash deep link parsing & writing
+  function parseHash() {
+    var h = (window.location.hash || "").replace(/^#/, "");
+    if (!h) return;
+    var params = {};
+    h.split("&").forEach(function (pair) {
+      var eq = pair.indexOf("=");
+      if (eq > 0) params[decodeURIComponent(pair.slice(0, eq))] = decodeURIComponent(pair.slice(eq + 1));
+    });
+    if (params.scene) {
+      for (var i = 0; i < DEMO.scenes.length; i++) {
+        if (DEMO.scenes[i].name === params.scene) {
+          state.sceneIdx = i;
+          state.curve = DEMO.scenes[i].recommended_curve;
+          break;
+        }
+      }
+    }
+    if (params.curve !== undefined) {
+      var c = parseInt(params.curve, 10);
+      if (c >= 0 && c <= 3) state.curve = c;
+    }
+    if (params.view && (params.view === "sbs" || params.view === "wipe" || params.view === "split")) {
+      state.view = params.view;
+    }
+    if (params.tap !== undefined) {
+      var t = parseInt(params.tap, 10);
+      if (t >= 0 && t <= 2) state.tap = t;
+    }
+    if (params.frame !== undefined) {
+      var f = parseInt(params.frame, 10);
+      var maxF = curScene().frames - 1;
+      if (!isNaN(f)) state.frame = Math.max(0, Math.min(maxF, f));
+    }
+    if (params.beat !== undefined) {
+      var b = parseInt(params.beat, 10);
+      var sc = curScene();
+      if (!isNaN(b)) {
+        state.selectedBeat = Math.max(0, Math.min(sc.width * sc.height - 1, b));
+        centerWaveOnBeat(state.selectedBeat);
+      }
+    }
+  }
+
+  function updateHash() {
+    var sc = curScene();
+    var target = "#scene=" + encodeURIComponent(sc.name) +
+                 "&curve=" + state.curve +
+                 "&view=" + state.view +
+                 "&tap=" + state.tap;
+    if (window.location.hash !== target && window.history && window.history.replaceState) {
+      try {
+        window.history.replaceState(null, "", target);
+      } catch (e) { /* ignore under restricted file:// */ }
+    }
+  }
+
+  function centerWaveOnBeat(idx) {
+    var total = curScene().width * curScene().height;
+    var half = Math.floor(state.waveCount / 2);
+    state.waveStart = Math.max(0, Math.min(Math.max(0, total - state.waveCount), idx - half));
+  }
+
+  // Build static UI options
+  function initControls() {
+    var sel = document.getElementById("scene-select");
+    sel.innerHTML = "";
+    DEMO.scenes.forEach(function (s, idx) {
+      var opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = s.label + " (" + s.width + "x" + s.height + ", " + s.frames + "f)";
+      sel.appendChild(opt);
+    });
+    sel.addEventListener("change", function () {
+      state.sceneIdx = parseInt(sel.value, 10);
+      var sc = curScene();
+      state.curve = sc.recommended_curve;
+      state.frame = 0;
+      state.selectedBeat = 0;
+      state.hoverBeat = null;
+      state.waveStart = 0;
+      histDirty = true;
+      loadSpriteImages(sc, function () { renderAll(); });
+      syncControls();
+      updateHash();
+      renderAll();
+    });
+
+    document.querySelectorAll("#curve-btns button, #tone-legend span[data-curve]").forEach(function (el) {
+      el.addEventListener("click", function () {
+        state.curve = parseInt(el.getAttribute("data-curve"), 10);
+        histDirty = true;
+        syncControls();
+        updateHash();
+        renderAll();
+      });
+    });
+
+    document.querySelectorAll("#view-btns button").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.view = btn.getAttribute("data-view");
+        buildViewportDom();
+        syncControls();
+        updateHash();
+        renderVideo();
+      });
+    });
+
+    document.querySelectorAll("#tap-btns button, .pipe-tap, .pipe-node").forEach(function (el) {
+      el.addEventListener("click", function () {
+        var t = parseInt(el.getAttribute("data-tap"), 10);
+        if (!isNaN(t)) {
+          state.tap = t;
+          syncControls();
+          updateHash();
+          renderInspector();
+        }
+      });
+    });
+
+    var playBtn = document.getElementById("play-btn");
+    playBtn.addEventListener("click", function () {
+      state.playing = !state.playing;
+      syncControls();
+    });
+
+    var slider = document.getElementById("frame-slider");
+    slider.addEventListener("input", function () {
+      state.frame = parseInt(slider.value, 10);
+      histDirty = true;
+      syncControls();
+      renderVideo();
+      renderHistogram();
+    });
+
+    document.getElementById("speed-select").addEventListener("change", function (e) {
+      state.speed = parseFloat(e.target.value);
+    });
+    document.getElementById("zoom-select").addEventListener("change", function (e) {
+      state.zoom = parseInt(e.target.value, 10);
+      buildViewportDom();
+      renderVideo();
+    });
+
+    // Waveform toolbar
+    document.getElementById("wave-jump-sof").addEventListener("click", function () {
+      jumpToBeat(0);
+    });
+    document.getElementById("wave-jump-split").addEventListener("click", function () {
+      var sc = curScene();
+      jumpToBeat(Math.max(0, sc.split_x - 3));
+    });
+    document.getElementById("wave-jump-eol").addEventListener("click", function () {
+      var sc = curScene();
+      var row = Math.floor(state.selectedBeat / sc.width);
+      jumpToBeat(row * sc.width + sc.width - 1);
+    });
+    document.getElementById("wave-zoom-in").addEventListener("click", function () {
+      state.waveCount = Math.max(8, Math.floor(state.waveCount * 0.7));
+      centerWaveOnBeat(state.selectedBeat);
+      renderWaveform();
+    });
+    document.getElementById("wave-zoom-out").addEventListener("click", function () {
+      state.waveCount = Math.min(64, Math.ceil(state.waveCount * 1.4));
+      centerWaveOnBeat(state.selectedBeat);
+      renderWaveform();
+    });
+    document.getElementById("wave-stall-toggle").addEventListener("click", function (e) {
+      state.showStalls = !state.showStalls;
+      e.target.textContent = "Show Stalls: " + (state.showStalls ? "On" : "Off");
+      e.target.classList.toggle("active", state.showStalls);
+      renderWaveform();
+    });
+    document.getElementById("wave-scroll").addEventListener("input", function (e) {
+      state.waveStart = parseInt(e.target.value, 10);
+      renderWaveform();
+    });
+
+    // Canvas hover/click handlers
+    attachVideoEvents(canvasIn, false);
+    attachVideoEvents(canvasOut, false);
+    attachVideoEvents(canvasSingle, true);
+
+    attachWaveEvents();
+    attachToneEvents();
+
+    window.addEventListener("hashchange", function () {
+      parseHash();
+      histDirty = true;
+      buildViewportDom();
+      loadSpriteImages(curScene(), function () {
+        syncControls();
+        renderAll();
+      });
+    });
+
+    window.addEventListener("resize", function () {
+      renderWaveform();
+      renderHistogram();
+    });
+  }
+
+  function jumpToBeat(beatIdx) {
+    var sc = curScene();
+    var total = sc.width * sc.height;
+    state.selectedBeat = Math.max(0, Math.min(total - 1, beatIdx));
+    state.hoverBeat = state.selectedBeat;
+    centerWaveOnBeat(state.selectedBeat);
+    renderVideo();
+    renderInspector();
+  }
+
+  function syncControls() {
+    var sc = curScene();
+    document.getElementById("scene-select").value = String(state.sceneIdx);
+    document.getElementById("zoom-select").value = String(state.zoom);
+    document.getElementById("speed-select").value = String(state.speed);
+
+    document.querySelectorAll("#curve-btns button").forEach(function (b) {
+      b.classList.toggle("active", parseInt(b.getAttribute("data-curve"), 10) === state.curve);
+    });
+    document.querySelectorAll("#view-btns button").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-view") === state.view);
+    });
+    document.querySelectorAll("#tap-btns button").forEach(function (b) {
+      b.classList.toggle("active", parseInt(b.getAttribute("data-tap"), 10) === state.tap);
+    });
+    for (var t = 0; t < 3; t++) {
+      var g = document.getElementById("pipe-tap-" + t);
+      if (g) g.classList.toggle("selected", state.tap === t);
+    }
+
+    var playBtn = document.getElementById("play-btn");
+    playBtn.innerHTML = state.playing ? "&#10074;&#10074; Pause" : "&#9654; Play";
+    playBtn.classList.toggle("playing", state.playing);
+
+    var slider = document.getElementById("frame-slider");
+    slider.max = String(Math.max(0, sc.frames - 1));
+    slider.value = String(state.frame);
+    document.getElementById("frame-readout").textContent = (state.frame + 1) + " / " + sc.frames;
+
+    var recBadge = state.curve === sc.recommended_curve ? " (recommended)" : "";
+    document.getElementById("scene-desc").textContent = sc.description + recBadge;
+
+    var viewLabels = { sbs: "Side-by-Side", wipe: "Wipe Slider", split: "Hardware Split (is_left_raw)" };
+    document.getElementById("viewport-mode-tag").textContent = viewLabels[state.view] || state.view;
+
+    document.getElementById("pipe-curve-lbl").textContent = "sel=" + state.curve + " " + DEMO.curves[String(state.curve)];
+    document.getElementById("pipe-tap1-file").textContent = "stage1_gamma_sel" + state.curve;
+
+    var statusBadge = document.getElementById("hdr-status-badge");
+    if (DEMO.report && DEMO.report.all_pass) {
+      statusBadge.className = "badge ok";
+      statusBadge.textContent = "PASS " + DEMO.report.passed_checks + "/" + DEMO.report.total_checks + " checks";
+    } else {
+      statusBadge.className = "badge fail";
+      statusBadge.textContent = "FAIL " + (DEMO.report ? DEMO.report.failed_checks : "?");
+    }
+  }
+
+  // Viewport DOM builder
+  function buildViewportDom() {
+    var area = document.getElementById("viewport-area");
+    var sc = curScene();
+    var w = sc.width * state.zoom;
+    var h = sc.height * state.zoom;
+    area.innerHTML = "";
+
+    if (state.view === "sbs") {
+      var wrap = document.createElement("div");
+      wrap.className = "sbs-wrap";
+
+      var fIn = document.createElement("div");
+      fIn.className = "canvas-frame";
+      fIn.innerHTML = '<div class="cap"><strong>Input (RGB565 quantized)</strong><span class="mono">' + sc.width + '&times;' + sc.height + '</span></div>';
+      var bIn = document.createElement("div");
+      bIn.className = "canvas-box";
+      canvasIn.width = sc.width; canvasIn.height = sc.height;
+      canvasIn.style.width = w + "px"; canvasIn.style.height = h + "px";
+      bIn.appendChild(canvasIn);
+      fIn.appendChild(bIn);
+
+      var fOut = document.createElement("div");
+      fOut.className = "canvas-frame";
+      fOut.innerHTML = '<div class="cap"><strong id="sbs-out-cap">Output</strong><span class="mono" style="color:' + CURVE_COLORS[state.curve] + '">sel=' + state.curve + '</span></div>';
+      var bOut = document.createElement("div");
+      bOut.className = "canvas-box";
+      canvasOut.width = sc.width; canvasOut.height = sc.height;
+      canvasOut.style.width = w + "px"; canvasOut.style.height = h + "px";
+      bOut.appendChild(canvasOut);
+      fOut.appendChild(bOut);
+
+      wrap.appendChild(fIn);
+      wrap.appendChild(fOut);
+      area.appendChild(wrap);
+    } else {
+      var singleW = Math.min(sc.width * Math.max(state.zoom, 3), sc.width * 4);
+      var singleH = Math.round(singleW * sc.height / sc.width);
+      var sf = document.createElement("div");
+      sf.className = "canvas-frame";
+      var labelTxt = state.view === "wipe"
+        ? "Interactive Wipe: Left = Input RGB565 | Right = Gamma sel=" + state.curve
+        : "Hardware Split Run: Left (x<" + sc.split_x + ") = TUSER[1] LEFT_RAW | Right = sel=" + sc.recommended_curve;
+      sf.innerHTML = '<div class="cap"><strong id="single-cap">' + labelTxt + '</strong><span class="mono">' + sc.width + '&times;' + sc.height + '</span></div>';
+      var sb = document.createElement("div");
+      sb.className = "canvas-box";
+      canvasSingle.width = sc.width; canvasSingle.height = sc.height;
+      canvasSingle.style.width = singleW + "px"; canvasSingle.style.height = singleH + "px";
+      sb.appendChild(canvasSingle);
+      if (state.view === "split") {
+        var tagL = document.createElement("div");
+        tagL.className = "split-overlay-tag left";
+        tagL.textContent = "LEFT: RAW (TUSER[1]=1)";
+        var tagR = document.createElement("div");
+        tagR.className = "split-overlay-tag right";
+        tagR.textContent = "RIGHT: ISP sel=" + sc.recommended_curve + " (" + DEMO.curves[String(sc.recommended_curve)] + ")";
+        sb.appendChild(tagL);
+        sb.appendChild(tagR);
+      }
+      sf.appendChild(sb);
+      area.appendChild(sf);
+
+      if (state.view === "wipe") {
+        var hint = document.createElement("div");
+        hint.className = "wipe-hint";
+        hint.innerHTML = '<span>Drag image or slide:</span><input type="range" id="wipe-range" min="0" max="100" value="' + Math.round(state.wipePos * 100) + '" style="width:180px;" /><span class="mono" id="wipe-pct">' + Math.round(state.wipePos * 100) + '%</span>';
+        area.appendChild(hint);
+        var wr = document.getElementById("wipe-range");
+        wr.addEventListener("input", function () {
+          state.wipePos = parseInt(wr.value, 10) / 100;
+          document.getElementById("wipe-pct").textContent = wr.value + "%";
+          renderVideo();
+        });
+      }
+    }
+  }
+
+  function eventToPixel(ev, canvasEl) {
+    var rect = canvasEl.getBoundingClientRect();
+    var sc = curScene();
+    var x = Math.floor(((ev.clientX - rect.left) / rect.width) * sc.width);
+    var y = Math.floor(((ev.clientY - rect.top) / rect.height) * sc.height);
+    x = Math.max(0, Math.min(sc.width - 1, x));
+    y = Math.max(0, Math.min(sc.height - 1, y));
+    return { x: x, y: y, beat: y * sc.width + x, fracX: (ev.clientX - rect.left) / rect.width };
+  }
+
+  function attachVideoEvents(canvasEl, isSingle) {
+    canvasEl.addEventListener("mousemove", function (ev) {
+      var p = eventToPixel(ev, canvasEl);
+      if (isSingle && state.view === "wipe" && isDraggingWipe) {
+        state.wipePos = Math.max(0, Math.min(1, p.fracX));
+        var wr = document.getElementById("wipe-range");
+        if (wr) wr.value = String(Math.round(state.wipePos * 100));
+        var wp = document.getElementById("wipe-pct");
+        if (wp) wp.textContent = Math.round(state.wipePos * 100) + "%";
+      }
+      state.hoverBeat = p.beat;
+      updateVideoPixelReadout(p.beat);
+      renderVideo();
+    });
+    canvasEl.addEventListener("mousedown", function (ev) {
+      if (isSingle && state.view === "wipe") {
+        isDraggingWipe = true;
+        var p = eventToPixel(ev, canvasEl);
+        state.wipePos = Math.max(0, Math.min(1, p.fracX));
+        var wr = document.getElementById("wipe-range");
+        if (wr) wr.value = String(Math.round(state.wipePos * 100));
+      }
+    });
+    window.addEventListener("mouseup", function () { isDraggingWipe = false; });
+    canvasEl.addEventListener("mouseleave", function () {
+      state.hoverBeat = null;
+      renderVideo();
+    });
+    canvasEl.addEventListener("click", function (ev) {
+      var p = eventToPixel(ev, canvasEl);
+      jumpToBeat(p.beat);
+    });
+  }
+
+  function updateVideoPixelReadout(beatIdx) {
+    var sc = curScene();
+    var x = beatIdx % sc.width;
+    var y = Math.floor(beatIdx / sc.width);
+    var tapIn = sc.taps.bridge;
+    var tapOut = state.view === "split" ? sc.taps.split : sc.taps.gamma[String(state.curve)];
+    var pIn = rgb565ToParts(decodeTdata(tapIn, beatIdx));
+    var pOut = rgb565ToParts(decodeTdata(tapOut, beatIdx));
+    document.getElementById("vid-swatch").style.background =
+      "rgb(" + pOut.r8 + "," + pOut.g8 + "," + pOut.b8 + ")";
+    document.getElementById("vid-px-text").textContent =
+      "f0 (" + x + "," + y + ") beat #" + beatIdx +
+      " | IN 0x" + decodeTdataHex(tapIn, beatIdx) +
+      " -> OUT 0x" + decodeTdataHex(tapOut, beatIdx) +
+      " (R5=" + pOut.r5 + " G6=" + pOut.g6 + " B5=" + pOut.b5 + ")";
+  }
+
+  function drawCrosshair(ctx, sc, beatIdx, color) {
+    if (beatIdx === null || beatIdx === undefined) return;
+    var x = beatIdx % sc.width;
+    var y = Math.floor(beatIdx / sc.width);
+    ctx.save();
+    ctx.strokeStyle = color || "#38bdf8";
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 1;
+    // Vertical & horizontal lines avoiding covering the exact center pixel
+    if (y > 1) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, y - 1); ctx.stroke(); }
+    if (y < sc.height - 2) { ctx.beginPath(); ctx.moveTo(x + 0.5, y + 2); ctx.lineTo(x + 0.5, sc.height); ctx.stroke(); }
+    if (x > 1) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(x - 1, y + 0.5); ctx.stroke(); }
+    if (x < sc.width - 2) { ctx.beginPath(); ctx.moveTo(x + 2, y + 0.5); ctx.lineTo(sc.width, y + 0.5); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = "#fff";
+    ctx.strokeRect(x - 0.5, y - 0.5, 2, 2);
+    ctx.restore();
+  }
+
+  function renderVideo() {
+    var sc = curScene();
+    var cache = spriteCache[sc.name];
+    if (!cache || !cache._ready) return;
+
+    var w = sc.width;
+    var h = sc.height;
+    var sy = state.frame * h;
+    var imgIn = cache.input;
+    var imgOut = cache.outputs[String(state.curve)];
+    var imgSplit = cache.split;
+    var focusBeat = state.hoverBeat !== null ? state.hoverBeat : state.selectedBeat;
+
+    if (state.view === "sbs") {
+      if (!canvasIn.parentElement) buildViewportDom();
+      var ctxI = canvasIn.getContext("2d");
+      var ctxO = canvasOut.getContext("2d");
+      ctxI.imageSmoothingEnabled = false;
+      ctxO.imageSmoothingEnabled = false;
+      ctxI.drawImage(imgIn, 0, sy, w, h, 0, 0, w, h);
+      ctxO.drawImage(imgOut, 0, sy, w, h, 0, 0, w, h);
+      drawCrosshair(ctxI, sc, focusBeat, "#38bdf8");
+      drawCrosshair(ctxO, sc, focusBeat, "#f59e0b");
+      var capEl = document.getElementById("sbs-out-cap");
+      if (capEl) capEl.textContent = "Output: " + DEMO.curves[String(state.curve)];
+    } else if (state.view === "wipe") {
+      if (!canvasSingle.parentElement) buildViewportDom();
+      var ctxW = canvasSingle.getContext("2d");
+      ctxW.imageSmoothingEnabled = false;
+      var splitPx = Math.round(state.wipePos * w);
+      ctxW.drawImage(imgOut, 0, sy, w, h, 0, 0, w, h);
+      if (splitPx > 0) {
+        ctxW.drawImage(imgIn, 0, sy, splitPx, h, 0, 0, splitPx, h);
+      }
+      ctxW.strokeStyle = "#38bdf8";
+      ctxW.lineWidth = 1;
+      ctxW.beginPath();
+      ctxW.moveTo(splitPx + 0.5, 0);
+      ctxW.lineTo(splitPx + 0.5, h);
+      ctxW.stroke();
+      drawCrosshair(ctxW, sc, focusBeat, "#f59e0b");
+      var scEl = document.getElementById("single-cap");
+      if (scEl) scEl.textContent = "Interactive Wipe: Left = Input RGB565 | Right = " + DEMO.curves[String(state.curve)] + " (sel=" + state.curve + ")";
+    } else {
+      if (!canvasSingle.parentElement) buildViewportDom();
+      var ctxS = canvasSingle.getContext("2d");
+      ctxS.imageSmoothingEnabled = false;
+      ctxS.drawImage(imgSplit, 0, sy, w, h, 0, 0, w, h);
+      // Dashed split marker line at sc.split_x
+      ctxS.save();
+      ctxS.strokeStyle = "#38bdf8";
+      ctxS.setLineDash([3, 3]);
+      ctxS.lineWidth = 1;
+      ctxS.beginPath();
+      ctxS.moveTo(sc.split_x + 0.5, 0);
+      ctxS.lineTo(sc.split_x + 0.5, h);
+      ctxS.stroke();
+      ctxS.restore();
+      drawCrosshair(ctxS, sc, focusBeat, "#f59e0b");
+      var spEl = document.getElementById("single-cap");
+      if (spEl) {
+        var note = (state.curve !== sc.recommended_curve) ? " [precomputed for recommended sel=" + sc.recommended_curve + "]" : "";
+        spEl.textContent = "Hardware Split Run: x < " + sc.split_x + " bypassed via TUSER[1]=1 | Right = " + DEMO.curves[String(sc.recommended_curve)] + " (sel=" + sc.recommended_curve + ")" + note;
+      }
+    }
+  }
+
+  // Tone-curve SVG
+  function renderToneCurve() {
+    var svg = document.getElementById("tone-svg");
+    var padL = 36, padR = 14, padT = 14, padB = 28;
+    var W = 380 - padL - padR;
+    var H = 215 - padT - padB;
+    function sx(v) { return padL + (v / 63) * W; }
+    function sy(v) { return padT + H - (v / 63) * H; }
+
+    var parts = [];
+    // Grid
+    [0, 16, 32, 48, 63].forEach(function (v) {
+      var x = sx(v), y = sy(v);
+      parts.push('<line x1="' + x.toFixed(1) + '" y1="' + padT + '" x2="' + x.toFixed(1) + '" y2="' + (padT + H) + '" stroke="#1e293b" stroke-width="1"/>');
+      parts.push('<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (padL + W) + '" y2="' + y.toFixed(1) + '" stroke="#1e293b" stroke-width="1"/>');
+      parts.push('<text x="' + x.toFixed(1) + '" y="' + (padT + H + 13) + '" text-anchor="middle" fill="#64748b" font-size="9">' + v + '</text>');
+      parts.push('<text x="' + (padL - 6) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" fill="#64748b" font-size="9">' + v + '</text>');
+    });
+    // Axes
+    parts.push('<rect x="' + padL + '" y="' + padT + '" width="' + W + '" height="' + H + '" fill="none" stroke="#334155" stroke-width="1.2"/>');
+    parts.push('<text x="' + (padL + W / 2) + '" y="210" text-anchor="middle" fill="#94a3b8" font-size="9.5">Input 6-bit v (0..63)</text>');
+    parts.push('<text x="11" y="' + (padT + H / 2) + '" text-anchor="middle" fill="#94a3b8" font-size="9.5" transform="rotate(-90 11 ' + (padT + H / 2) + ')">Output f(v)</text>');
+
+    // Identity dashed
+    parts.push('<line x1="' + sx(0) + '" y1="' + sy(0) + '" x2="' + sx(63) + '" y2="' + sy(63) + '" stroke="#475569" stroke-width="1.2" stroke-dasharray="4,3"/>');
+
+    // Non-active curves first, then active on top
+    var order = [0, 1, 2, 3].filter(function (c) { return c !== state.curve; });
+    order.push(state.curve);
+
+    order.forEach(function (c) {
+      var lut = DEMO.luts6[String(c)];
+      var d = "";
+      for (var v = 0; v < 64; v++) {
+        d += (v === 0 ? "M" : "L") + sx(v).toFixed(1) + "," + sy(lut[v]).toFixed(1);
+      }
+      var isAct = (c === state.curve);
+      parts.push('<path d="' + d + '" fill="none" stroke="' + CURVE_COLORS[c] + '" stroke-width="' + (isAct ? 3.2 : 1.4) + '" stroke-opacity="' + (isAct ? 1 : 0.42) + '" stroke-linejoin="round"/>');
+    });
+
+    // Piecewise breakpoints for active curve
+    var knots = { 0: [], 1: [8, 24, 48], 2: [8, 24], 3: [16, 48] }[state.curve] || [];
+    var actLut = DEMO.luts6[String(state.curve)];
+    knots.forEach(function (kv) {
+      parts.push('<circle cx="' + sx(kv).toFixed(1) + '" cy="' + sy(actLut[kv]).toFixed(1) + '" r="3.2" fill="#0f172a" stroke="' + CURVE_COLORS[state.curve] + '" stroke-width="1.8"/>');
+    });
+
+    // Hover probe
+    if (state.toneHoverV !== null) {
+      var hv = state.toneHoverV;
+      var hx = sx(hv);
+      var hy = sy(actLut[hv]);
+      parts.push('<line x1="' + hx.toFixed(1) + '" y1="' + padT + '" x2="' + hx.toFixed(1) + '" y2="' + (padT + H) + '" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="2,2" opacity="0.6"/>');
+      parts.push('<circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="4.5" fill="' + CURVE_COLORS[state.curve] + '" stroke="#fff" stroke-width="1.4"/>');
+      document.getElementById("tone-hover-readout").textContent =
+        "v=" + hv + " -> f(v)=" + actLut[hv] + " (" + DEMO.curves[String(state.curve)] + ")";
+    } else {
+      document.getElementById("tone-hover-readout").textContent = "Hover curve: v -> f(v)";
+    }
+
+    svg.innerHTML = parts.join("");
+  }
+
+  function attachToneEvents() {
+    var svg = document.getElementById("tone-svg");
+    svg.addEventListener("mousemove", function (ev) {
+      var rect = svg.getBoundingClientRect();
+      var xSvg = ((ev.clientX - rect.left) / rect.width) * 380;
+      var v = Math.round(((xSvg - 36) / (380 - 36 - 14)) * 63);
+      v = Math.max(0, Math.min(63, v));
+      if (state.toneHoverV !== v) {
+        state.toneHoverV = v;
+        renderToneCurve();
+      }
+    });
+    svg.addEventListener("mouseleave", function () {
+      state.toneHoverV = null;
+      renderToneCurve();
+    });
+  }
+
+  // Luma histogram (Before vs After for current frame)
+  function renderHistogram() {
+    var sc = curScene();
+    var cache = spriteCache[sc.name];
+    if (!cache || !cache._ready) return;
+
+    var canvas = document.getElementById("hist-canvas");
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var cssW = canvas.clientWidth || 420;
+    var cssH = canvas.clientHeight || 128;
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    var w = sc.width, h = sc.height, sy = state.frame * h;
+    offCanvasIn.width = w; offCanvasIn.height = h;
+    offCanvasOut.width = w; offCanvasOut.height = h;
+    offCtxIn.drawImage(cache.input, 0, sy, w, h, 0, 0, w, h);
+    offCtxOut.drawImage(cache.outputs[String(state.curve)], 0, sy, w, h, 0, 0, w, h);
+
+    var dIn = offCtxIn.getImageData(0, 0, w, h).data;
+    var dOut = offCtxOut.getImageData(0, 0, w, h).data;
+    var bins = 64;
+    var hIn = new Array(bins).fill(0);
+    var hOut = new Array(bins).fill(0);
+    var sumIn = 0, sumOut = 0, n = w * h;
+    for (var i = 0; i < dIn.length; i += 4) {
+      var lIn = (dIn[i] + 2 * dIn[i + 1] + dIn[i + 2]) >> 2;
+      var lOut = (dOut[i] + 2 * dOut[i + 1] + dOut[i + 2]) >> 2;
+      sumIn += lIn;
+      sumOut += lOut;
+      hIn[lIn >> 2] += 1;
+      hOut[lOut >> 2] += 1;
+    }
+    var maxVal = 1;
+    for (var b = 0; b < bins; b++) {
+      if (hIn[b] > maxVal) maxVal = hIn[b];
+      if (hOut[b] > maxVal) maxVal = hOut[b];
+    }
+
+    ctx.fillStyle = "#0b1120";
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    var padL = 8, padR = 8, padT = 8, padB = 18;
+    var pw = cssW - padL - padR;
+    var ph = cssH - padT - padB;
+    var bw = pw / bins;
+
+    // Input bars (muted slate)
+    ctx.fillStyle = "rgba(148,163,184,0.42)";
+    for (var j = 0; j < bins; j++) {
+      var bh = (hIn[j] / maxVal) * ph;
+      ctx.fillRect(padL + j * bw, padT + ph - bh, Math.max(1, bw - 0.5), bh);
+    }
+    // Output outline + translucent fill (active curve color)
+    ctx.beginPath();
+    ctx.moveTo(padL, padT + ph);
+    for (var k = 0; k < bins; k++) {
+      var bh2 = (hOut[k] / maxVal) * ph;
+      ctx.lineTo(padL + (k + 0.5) * bw, padT + ph - bh2);
+    }
+    ctx.lineTo(padL + pw, padT + ph);
+    ctx.closePath();
+    ctx.fillStyle = CURVE_COLORS[state.curve] + "44";
+    ctx.fill();
+    ctx.strokeStyle = CURVE_COLORS[state.curve];
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Axis labels
+    ctx.fillStyle = "#64748b";
+    ctx.font = "10px monospace";
+    ctx.fillText("0", padL, cssH - 4);
+    ctx.fillText("64", padL + pw * 0.25 - 6, cssH - 4);
+    ctx.fillText("128", padL + pw * 0.5 - 10, cssH - 4);
+    ctx.fillText("192", padL + pw * 0.75 - 10, cssH - 4);
+    ctx.fillText("255", padL + pw - 20, cssH - 4);
+
+    var mIn = sumIn / n;
+    var mOut = sumOut / n;
+    var diff = mOut - mIn;
+    var sign = diff >= 0 ? "+" : "";
+    document.getElementById("hist-stats").innerHTML =
+      '<span>Input mean: <b>' + mIn.toFixed(1) + '</b></span>' +
+      '<span>Output mean: <b style="color:' + CURVE_COLORS[state.curve] + '">' + mOut.toFixed(1) + '</b></span>' +
+      '<span>Delta: <b>' + sign + diff.toFixed(1) + '</b></span>';
+  }
+
+  // Deterministic pseudo-stall schedule for visualization (never changes beat sequence)
+  function buildWaveCycles(startBeat, beatCount, showStalls) {
+    var cycles = [];
+    var bIdx = startBeat;
+    var endBeat = Math.min(curScene().width * curScene().height, startBeat + beatCount);
+    var cyc = 0;
+    while (bIdx < endBeat && cycles.length < 80) {
+      if (showStalls) {
+        var r = ((bIdx * 1103515245 + cyc * 12345 + 7) >>> 16) & 15;
+        if (cyc > 0 && r === 0) {
+          cycles.push({ beat: null, valid: 0, ready: 1 });
+          cyc += 1;
+          continue;
+        }
+        if (cyc > 0 && r === 1) {
+          cycles.push({ beat: bIdx, valid: 1, ready: 0 });
+          cyc += 1;
+          continue;
+        }
+      }
+      cycles.push({ beat: bIdx, valid: 1, ready: 1 });
+      bIdx += 1;
+      cyc += 1;
+    }
+    return cycles;
+  }
+
+  var lastWaveCycles = [];
+
+  function renderWaveform() {
+    var sc = curScene();
+    var tap = activeTapObj();
+    var total = sc.width * sc.height;
+    var canvas = document.getElementById("wave-canvas");
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var cssW = canvas.clientWidth || 1000;
+    var cssH = 226;
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    ctx.fillStyle = "#0b1120";
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    var labelW = 118;
+    var plotW = cssW - labelW - 12;
+    var cycles = buildWaveCycles(state.waveStart, state.waveCount, state.showStalls);
+    lastWaveCycles = cycles;
+    var nCyc = Math.max(1, cycles.length);
+    var cw = plotW / nCyc;
+
+    var rows = [
+      { name: "ACLK", color: "#94a3b8", y: 12, h: 20, kind: "clk" },
+      { name: "TVALID", color: "#22c55e", y: 40, h: 20, kind: "bit" },
+      { name: "TREADY", color: "#38bdf8", y: 68, h: 20, kind: "bit" },
+      { name: "TDATA[15:0]", color: "#e2e8f0", y: 98, h: 30, kind: "bus" },
+      { name: "TUSER[0] SOF", color: "#38bdf8", y: 138, h: 20, kind: "bit" },
+      { name: "TUSER[1] RAW", color: "#c084fc", y: 166, h: 20, kind: "bit" },
+      { name: "TLAST EOL", color: "#fb923c", y: 194, h: 20, kind: "bit" },
+    ];
+
+    // Row separator lines + labels
+    ctx.font = "bold 11px monospace";
+    rows.forEach(function (r) {
+      ctx.fillStyle = "#111827";
+      ctx.fillRect(0, r.y - 3, labelW - 4, r.h + 6);
+      ctx.fillStyle = r.color;
+      ctx.fillText(r.name, 8, r.y + r.h / 2 + 4);
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(labelW, r.y + r.h + 4);
+      ctx.lineTo(labelW + plotW, r.y + r.h + 4);
+      ctx.stroke();
+    });
+
+    // Vertical cycle grid + highlight selected/hover column
+    for (var i = 0; i < nCyc; i++) {
+      var c = cycles[i];
+      var x0 = labelW + i * cw;
+      if (c.beat !== null && (c.beat === state.selectedBeat || c.beat === state.hoverBeat)) {
+        ctx.fillStyle = c.beat === state.selectedBeat ? "rgba(56,189,248,0.16)" : "rgba(245,158,11,0.12)";
+        ctx.fillRect(x0, 4, cw, cssH - 8);
+      } else if (c.valid === 0 || c.ready === 0) {
+        ctx.fillStyle = "rgba(245,158,11,0.08)";
+        ctx.fillRect(x0, 4, cw, cssH - 8);
+      }
+      ctx.strokeStyle = "rgba(51,65,85,0.35)";
+      ctx.beginPath();
+      ctx.moveTo(x0, 6);
+      ctx.lineTo(x0, cssH - 6);
+      ctx.stroke();
+    }
+
+    // Draw ACLK
+    var rClk = rows[0];
+    ctx.strokeStyle = rClk.color;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (var i0 = 0; i0 < nCyc; i0++) {
+      var xA = labelW + i0 * cw;
+      var xMid = xA + cw * 0.5;
+      var xB = xA + cw;
+      if (i0 === 0) ctx.moveTo(xA, rClk.y + rClk.h);
+      ctx.lineTo(xA, rClk.y);
+      ctx.lineTo(xMid, rClk.y);
+      ctx.lineTo(xMid, rClk.y + rClk.h);
+      ctx.lineTo(xB, rClk.y + rClk.h);
+    }
+    ctx.stroke();
+
+    function drawBitRow(row, getter) {
+      ctx.strokeStyle = row.color;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      var prevY = null;
+      for (var j = 0; j < nCyc; j++) {
+        var val = getter(cycles[j]);
+        var x1 = labelW + j * cw;
+        var x2 = x1 + cw;
+        var yy = val ? row.y + 1 : row.y + row.h - 1;
+        if (val) {
+          ctx.fillStyle = row.color + "26";
+          ctx.fillRect(x1, row.y + 1, cw, row.h - 2);
+        }
+        if (prevY === null) ctx.moveTo(x1, yy);
+        else if (prevY !== yy) { ctx.lineTo(x1, yy); }
+        ctx.lineTo(x2, yy);
+        prevY = yy;
+      }
+      ctx.stroke();
+    }
+
+    drawBitRow(rows[1], function (c) { return c.valid; });
+    drawBitRow(rows[2], function (c) { return c.ready; });
+    drawBitRow(rows[4], function (c) { return c.beat !== null && (decodeTuser(tap, c.beat) & 1) ? 1 : 0; });
+    drawBitRow(rows[5], function (c) { return c.beat !== null && (decodeTuser(tap, c.beat) & 2) ? 1 : 0; });
+    drawBitRow(rows[6], function (c) { return c.beat !== null ? decodeTlast(tap, c.beat) : 0; });
+
+    // TDATA bus diamonds with color swatch bar & hex label
+    var rBus = rows[3];
+    for (var k = 0; k < nCyc; k++) {
+      var ck = cycles[k];
+      var xb1 = labelW + k * cw;
+      var xb2 = xb1 + cw;
+      var bevel = Math.min(5, cw * 0.14);
+      var yTop = rBus.y + 1;
+      var yBot = rBus.y + rBus.h - 1;
+      var yMid = rBus.y + rBus.h / 2;
+
+      if (ck.beat === null) {
+        ctx.fillStyle = "#1e293b";
+        ctx.strokeStyle = "#475569";
+      } else {
+        var td = decodeTdata(tap, ck.beat);
+        var parts = rgb565ToParts(td);
+        ctx.fillStyle = (ck.beat === state.selectedBeat) ? "#0c4a6e" : "#162033";
+        ctx.strokeStyle = (ck.ready === 0) ? "#f59e0b" : ((ck.beat === state.selectedBeat) ? "#38bdf8" : "#475569");
+      }
+      ctx.lineWidth = (ck.beat === state.selectedBeat) ? 1.8 : 1;
+      ctx.beginPath();
+      ctx.moveTo(xb1, yMid);
+      ctx.lineTo(xb1 + bevel, yTop);
+      ctx.lineTo(xb2 - bevel, yTop);
+      ctx.lineTo(xb2, yMid);
+      ctx.lineTo(xb2 - bevel, yBot);
+      ctx.lineTo(xb1 + bevel, yBot);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      if (ck.beat !== null) {
+        // Mini color bar along bottom of bus cell
+        var p = rgb565ToParts(decodeTdata(tap, ck.beat));
+        ctx.fillStyle = "rgb(" + p.r8 + "," + p.g8 + "," + p.b8 + ")";
+        ctx.fillRect(xb1 + bevel, yBot - 4, Math.max(2, cw - 2 * bevel), 3);
+
+        if (cw >= 32) {
+          ctx.fillStyle = (ck.beat === state.selectedBeat) ? "#fff" : "#e2e8f0";
+          ctx.font = (cw >= 46 ? "bold 10.5px" : "9px") + " monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(decodeTdataHex(tap, ck.beat), xb1 + cw * 0.5, yMid + 2);
+          ctx.textAlign = "left";
+        }
+      } else if (cw >= 28) {
+        ctx.fillStyle = "#64748b";
+        ctx.font = "9px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("----", xb1 + cw * 0.5, yMid + 3);
+        ctx.textAlign = "left";
+      }
+    }
+
+    // Update scroll slider & label
+    var waveScroll = document.getElementById("wave-scroll");
+    waveScroll.max = String(Math.max(0, total - state.waveCount));
+    waveScroll.value = String(state.waveStart);
+    var lastShown = Math.min(total - 1, state.waveStart + state.waveCount - 1);
+    document.getElementById("wave-range-lbl").textContent =
+      "Beats " + state.waveStart + ".." + lastShown + " / " + total;
+  }
+
+  function attachWaveEvents() {
+    var canvas = document.getElementById("wave-canvas");
+    function hitCycle(ev) {
+      var rect = canvas.getBoundingClientRect();
+      var x = ev.clientX - rect.left;
+      var labelW = 118;
+      var plotW = rect.width - labelW - 12;
+      if (x < labelW || !lastWaveCycles.length) return null;
+      var idx = Math.floor(((x - labelW) / plotW) * lastWaveCycles.length);
+      idx = Math.max(0, Math.min(lastWaveCycles.length - 1, idx));
+      return lastWaveCycles[idx];
+    }
+    canvas.addEventListener("mousemove", function (ev) {
+      var cyc = hitCycle(ev);
+      if (cyc && cyc.beat !== null && cyc.beat !== state.hoverBeat) {
+        state.hoverBeat = cyc.beat;
+        updateBeatInfoBar(cyc.beat);
+        updateVideoPixelReadout(cyc.beat);
+        updateEduBits(cyc.beat);
+        renderWaveform();
+        renderVideo();
+      }
+    });
+    canvas.addEventListener("mouseleave", function () {
+      state.hoverBeat = null;
+      updateBeatInfoBar(state.selectedBeat);
+      renderWaveform();
+      renderVideo();
+    });
+    canvas.addEventListener("click", function (ev) {
+      var cyc = hitCycle(ev);
+      if (cyc && cyc.beat !== null) {
+        state.selectedBeat = cyc.beat;
+        renderVideo();
+        renderInspector();
+      }
+    });
+    canvas.addEventListener("wheel", function (ev) {
+      ev.preventDefault();
+      var total = curScene().width * curScene().height;
+      if (ev.ctrlKey || ev.metaKey) {
+        state.waveCount = ev.deltaY < 0
+          ? Math.max(8, state.waveCount - 2)
+          : Math.min(64, state.waveCount + 2);
+      } else {
+        var delta = Math.sign(ev.deltaY || ev.deltaX) * Math.max(1, Math.floor(state.waveCount / 4));
+        state.waveStart = Math.max(0, Math.min(Math.max(0, total - state.waveCount), state.waveStart + delta));
+      }
+      renderWaveform();
+    }, { passive: false });
+  }
+
+  function updateBeatInfoBar(beatIdx) {
+    var sc = curScene();
+    var tap = activeTapObj();
+    var tapIn = sc.taps.bridge;
+    var tapOut = activeOutTapObj();
+    var td = decodeTdata(tap, beatIdx);
+    var tdHex = decodeTdataHex(tap, beatIdx);
+    var tu = decodeTuser(tap, beatIdx);
+    var tl = decodeTlast(tap, beatIdx);
+    var p = rgb565ToParts(td);
+    var x = beatIdx % sc.width;
+    var y = Math.floor(beatIdx / sc.width);
+
+    document.getElementById("bi-idx").textContent = String(beatIdx);
+    document.getElementById("bi-xy").textContent = "(" + x + ", " + y + ")";
+    document.getElementById("bi-hex").textContent = "0x" + tdHex;
+    document.getElementById("bi-565").textContent = "R5=" + p.r5 + " G6=" + p.g6 + " B5=" + p.b5;
+    document.getElementById("bi-888").textContent = "(" + p.r8 + "," + p.g8 + "," + p.b8 + ")";
+    document.getElementById("bi-swatch").style.background = "rgb(" + p.r8 + "," + p.g8 + "," + p.b8 + ")";
+
+    var sofEl = document.getElementById("bi-sof");
+    sofEl.textContent = String(tu & 1);
+    sofEl.style.color = (tu & 1) ? "#38bdf8" : "#94a3b8";
+
+    var rawEl = document.getElementById("bi-raw");
+    rawEl.textContent = String((tu >> 1) & 1);
+    rawEl.style.color = ((tu >> 1) & 1) ? "#c084fc" : "#94a3b8";
+
+    var eolEl = document.getElementById("bi-eol");
+    eolEl.textContent = String(tl);
+    eolEl.style.color = tl ? "#fb923c" : "#94a3b8";
+
+    var hIn = decodeTdataHex(tapIn, beatIdx);
+    var hOut = decodeTdataHex(tapOut, beatIdx);
+    var dEl = document.getElementById("bi-delta");
+    if (hIn !== hOut) {
+      dEl.textContent = hIn + " -> " + hOut;
+      dEl.style.color = "#fcd34d";
+    } else {
+      dEl.textContent = "unchanged (" + hIn + ")";
+      dEl.style.color = "#94a3b8";
+    }
+  }
+
+  function renderAxisTextDiff() {
+    var sc = curScene();
+    var tapIn = sc.taps.bridge;
+    var tapOut = activeOutTapObj();
+    document.getElementById("tap-file-sub").textContent = "Active waveform file: " + activeTapObj().file;
+    document.getElementById("axis-in-title").textContent = "Input: " + tapIn.file;
+    document.getElementById("axis-out-title").textContent = "Output: " + tapOut.file;
+
+    var total = sc.width * sc.height;
+    var start = Math.max(0, state.selectedBeat - 5);
+    var end = Math.min(total - 1, start + 11);
+
+    function buildPane(paneId, tapObj, otherObj) {
+      var container = document.getElementById(paneId);
+      var html = [];
+      (tapObj.headers || []).slice(0, 3).forEach(function (hLine) {
+        html.push('<div class="axis-line hdr"><span class="ln">#</span><span>' + escapeHtml(hLine) + '</span></div>');
+      });
+      for (var i = start; i <= end; i++) {
+        var hx = decodeTdataHex(tapObj, i);
+        var oHx = decodeTdataHex(otherObj, i);
+        var tu = decodeTuser(tapObj, i);
+        var tl = decodeTlast(tapObj, i);
+        var x = i % sc.width;
+        var y = Math.floor(i / sc.width);
+        var cls = "axis-line";
+        if (i === state.selectedBeat) cls += " selected";
+        if (hx !== oHx) cls += " changed";
+        var tuCls = (tu & 2) ? "flag-raw" : ((tu & 1) ? "flag-sof" : "");
+        var tlCls = tl ? "flag-eol" : "";
+        html.push(
+          '<div class="' + cls + '" data-beat="' + i + '">' +
+          '<span class="ln">' + i + '</span>' +
+          '<span><span class="td-hex">' + hx + '</span> ' +
+          '<span class="' + tuCls + '">' + tu.toString(16).toUpperCase() + '</span> ' +
+          '<span class="' + tlCls + '">' + tl + '</span>' +
+          '  <span class="cmt"># f=0 y=' + y + ' x=' + x + '</span></span></div>'
+        );
+      }
+      container.innerHTML = html.join("");
+      container.querySelectorAll(".axis-line[data-beat]").forEach(function (row) {
+        row.addEventListener("click", function () {
+          jumpToBeat(parseInt(row.getAttribute("data-beat"), 10));
+        });
+      });
+    }
+
+    buildPane("axis-in-lines", tapIn, tapOut);
+    buildPane("axis-out-lines", tapOut, tapIn);
+  }
+
+  function renderInspector() {
+    var beatIdx = state.hoverBeat !== null ? state.hoverBeat : state.selectedBeat;
+    updateBeatInfoBar(beatIdx);
+    updateEduBits(beatIdx);
+    renderWaveform();
+    renderAxisTextDiff();
+  }
+
+  // Educational RGB565 live bit strip
+  function updateEduBits(beatIdx) {
+    var tap = activeTapObj();
+    var td = decodeTdata(tap, beatIdx);
+    document.getElementById("edu-hex").textContent = "0x" + decodeTdataHex(tap, beatIdx);
+    var strip = [];
+    var idxs = [];
+    for (var b = 15; b >= 0; b--) {
+      var bit = (td >> b) & 1;
+      var cls = b >= 11 ? "r" : (b >= 5 ? "g" : "b");
+      strip.push('<div class="bit-cell ' + cls + '">' + bit + '</div>');
+      idxs.push('<div>' + b + '</div>');
+    }
+    document.getElementById("edu-bit-strip").innerHTML = strip.join("");
+    document.getElementById("edu-bit-idx").innerHTML = idxs.join("");
+  }
+
+  // Verification Dashboard
+  function renderVerification() {
+    var rep = DEMO.report || { checks: [], files: [] };
+    var sub = document.getElementById("verify-summary-sub");
+    sub.textContent = (rep.all_pass ? "ALL PASS" : "HAS FAILURES") +
+      " \u2022 " + (rep.passed_checks || 0) + "/" + (rep.total_checks || 0) +
+      " checks \u2022 runtime " + (rep.elapsed_s || 0) + "s";
+
+    var cRows = (rep.checks || []).map(function (c) {
+      var badge = c.pass ? '<span class="pill-pass">PASS</span>' : '<span class="pill-fail">FAIL</span>';
+      return "<tr><td>" + badge + "</td><td class='mono'>" + escapeHtml(c.scene) +
+             "</td><td>" + escapeHtml(c.label) +
+             "</td><td class='mono' style='color:#94a3b8;'>" + escapeHtml(c.detail) + "</td></tr>";
+    });
+    document.getElementById("checks-tbody").innerHTML = cRows.join("");
+
+    var fRows = (rep.files || []).map(function (f) {
+      var kb = (f.bytes / 1024).toFixed(1) + " KB";
+      var beats = f.beats !== undefined ? String(f.beats) : "&mdash;";
+      var shaShort = (f.sha256 || "").slice(0, 12) + "&hellip;";
+      return "<tr><td class='mono'>" + escapeHtml(f.path) +
+             "</td><td>" + escapeHtml(f.kind) +
+             "</td><td class='mono'>" + beats +
+             "</td><td class='mono'>" + kb +
+             "</td><td class='mono' title='" + escapeHtml(f.sha256 || "") + "'>" + shaShort + "</td></tr>";
+    });
+    document.getElementById("files-tbody").innerHTML = fRows.join("");
+
+    var sc = curScene();
+    var cmds = [
+      "python3 -m ui",
+      "python3 -m submodules.spu_gamma_tone run --in out/" + sc.name + "/stage0_bridge_out.axis --out /tmp/gamma_check.axis --gamma-sel " + state.curve,
+      "python3 -m general check --in out/" + sc.name + "/stage1_gamma_sel" + state.curve + ".axis",
+      "python3 -m ui --serve 8765",
+    ];
+    var cmdList = document.getElementById("cmd-list");
+    cmdList.innerHTML = cmds.map(function (cmd, idx) {
+      return '<div class="cmd-box"><code>' + escapeHtml(cmd) + '</code>' +
+             '<button class="sm" data-copy-idx="' + idx + '">Copy</button></div>';
+    }).join("");
+    cmdList.querySelectorAll("button[data-copy-idx]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var text = cmds[parseInt(btn.getAttribute("data-copy-idx"), 10)];
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).catch(function () {});
+        }
+        btn.textContent = "Copied!";
+        setTimeout(function () { btn.textContent = "Copy"; }, 1200);
+      });
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  // Animated beats flowing along the SVG pipeline AXIS links
+  function renderPipeBeats() {
+    var layer = document.getElementById("pipe-beats-layer");
+    var html = [];
+    for (var i = 0; i < 4; i++) {
+      var u = (pipePhase + i * 0.25) % 1;
+      var x0 = 358 + u * 128;
+      var x1 = 684 + u * 128;
+      html.push('<circle cx="' + x0.toFixed(1) + '" cy="45" r="3.4" fill="#38bdf8" opacity="' + (0.4 + 0.6 * Math.sin(u * Math.PI)).toFixed(2) + '"/>');
+      html.push('<circle cx="' + x1.toFixed(1) + '" cy="45" r="3.4" fill="' + CURVE_COLORS[state.curve] + '" opacity="' + (0.4 + 0.6 * Math.sin(u * Math.PI)).toFixed(2) + '"/>');
+    }
+    layer.innerHTML = html.join("");
+  }
+
+  function renderAll() {
+    syncControls();
+    buildViewportDom();
+    renderVideo();
+    renderToneCurve();
+    renderHistogram();
+    renderInspector();
+    renderVerification();
+    renderPipeBeats();
+  }
+
+  function tick(ts) {
+    if (!lastFrameTs) lastFrameTs = ts;
+    var dt = Math.min(0.1, (ts - lastFrameTs) / 1000);
+    lastFrameTs = ts;
+
+    if (state.playing) {
+      pipePhase = (pipePhase + dt * 0.9 * state.speed) % 1;
+      renderPipeBeats();
+
+      playAccum += dt * FPS_BASE * state.speed;
+      if (playAccum >= 1) {
+        var step = Math.floor(playAccum);
+        playAccum -= step;
+        var sc = curScene();
+        if (sc.frames > 1) {
+          state.frame = (state.frame + step) % sc.frames;
+          document.getElementById("frame-slider").value = String(state.frame);
+          document.getElementById("frame-readout").textContent = (state.frame + 1) + " / " + sc.frames;
+          renderVideo();
+          renderHistogram();
+        }
+      }
+    }
+    window.requestAnimationFrame(tick);
+  }
+
+  // Boot
+  parseHash();
+  initControls();
+  syncControls();
+  buildViewportDom();
+  renderToneCurve();
+  renderInspector();
+  renderVerification();
+  renderPipeBeats();
+
+  loadSpriteImages(curScene(), function () {
+    renderVideo();
+    renderHistogram();
+    document.body.dataset.ready = "1";
+    window.requestAnimationFrame(tick);
+  });
+})();
+</script>
+</body>
+</html>
