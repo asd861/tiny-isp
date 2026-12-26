@@ -83,25 +83,25 @@ Supported keys: `scene`, `curve` (`0`..`3`), `view` (`sbs` | `wipe` | `split`), 
 ## Running Your Own Video
 
 ```bash
+python3 -m ui --input my_clip.mp4 --frames 24                 # MP4/MOV/MKV/AVI/WEBM via ffmpeg
+python3 -m ui --input my_clip.mp4 --fit pad                   # letterbox instead of center-crop
 python3 -m ui --input my_clip.gif --frames 24 --width 160 --height 120
 python3 -m ui --input path/to/png_frames/ --frames 24
 python3 -m ui --input sample.y4m --frames 24 --width 160 --height 120
 ```
 
-If you start from an MP4/MOV/WEBM file, convert it first on a machine with `ffmpeg`:
-```bash
-ffmpeg -i input.mp4 -vf scale=160:120 -pix_fmt yuv420p -frames:v 24 clip.y4m
-# or PNG frames:
-mkdir -p frames && ffmpeg -i input.mp4 -vf scale=160:120 -frames:v 24 frames/frame_%04d.png
-# or animated GIF:
-ffmpeg -i input.mp4 -vf "fps=12,scale=160:120" -frames:v 24 clip.gif
-```
+- **Compressed video** (`.mp4`, `.mov`, `.mkv`, `.avi`, `.webm`, ...) is decoded by `ffmpeg`. On the NCSU server a static
+  `ffmpeg`/`ffprobe` is installed at `/home/czhao27/tiny-tapeout/tools/ffmpeg/` and added to `PATH` in `~/.bashrc`
+  (open a new shell). Elsewhere, install `ffmpeg` or point `TINYISP_FFMPEG` / `TINYISP_FFPROBE` at the executables.
+- **Aspect ratio:** `--fit crop` (default, center crop), `--fit stretch`, or `--fit pad` (letterbox).
+- **Frame size:** `--width` / `--height` must be multiples of 4 in 4..1020 (chip `FRAME_W_DIV4` / `FRAME_H_DIV4`).
 
 ## Module CLI Commands
 
 ```bash
 # Encode / check / decode with general bridge
 python3 -m general encode --scene night_street --out /tmp/in.axis --memh /tmp/in.memh
+python3 -m general encode --scene night_street --out /tmp/in.axis --nibble /tmp/pins.nib --nibble-gap-prob 0.03
 python3 -m general check --in /tmp/in.axis
 python3 -m general decode --in /tmp/in.axis --out /tmp/out.gif --sprite /tmp/out_sprite.png
 

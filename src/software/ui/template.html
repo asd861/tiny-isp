@@ -474,6 +474,14 @@
     border: 1px solid #1e293b;
     border-radius: 6px;
   }
+  #pins-canvas {
+    width: 100%;
+    height: 170px;
+    display: block;
+    cursor: crosshair;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+  }
   .wave-scroll-row {
     display: flex;
     align-items: center;
@@ -1000,6 +1008,44 @@
     </div>
   </section>
 
+  <!-- 4b. 4-bit Pin Stream (chip input) -->
+  <section class="card" id="pins-card">
+    <div class="card-hd">
+      <div class="card-title"><span class="num">P</span>4-bit Chip-Pin Stream (Frame 0, Real <span class="mono">.nib</span> Trace)</div>
+      <div class="card-sub" id="pins-sub">&mdash;</div>
+    </div>
+    <div class="inspector-toolbar">
+      <div class="ctrl-group" style="flex-wrap:wrap;">
+        <button class="sm" id="pins-jump-vsync">Jump VSYNC</button>
+        <button class="sm" id="pins-jump-first">Jump First Pixel</button>
+        <button class="sm" id="pins-jump-hblank">Jump Line-1 Blanking</button>
+        <button class="sm" id="pins-jump-gap">Jump Next Stall</button>
+        <button class="sm" id="pins-zoom-out">&minus; Zoom</button>
+        <button class="sm" id="pins-zoom-in">+ Zoom</button>
+      </div>
+      <div class="ctrl-group mono" style="font-size:12px;color:#94a3b8;" id="pins-legend">
+        RGB565 = 4 nibbles/pixel, high nibble first &middot; VSYNC in vertical blanking &middot; HREF low = blanking or stall
+      </div>
+    </div>
+    <div class="inspector-info mono" id="pins-info-bar">
+      <span class="kv"><span class="k">CLOCK</span><span class="v" id="pi-clk">0</span></span>
+      <span class="kv"><span class="k">PIX[3:0]</span><span class="v" id="pi-nib">0</span></span>
+      <span class="kv"><span class="k">HREF</span><span class="v" id="pi-href">0</span></span>
+      <span class="kv"><span class="k">VSYNC</span><span class="v" id="pi-vsync">0</span></span>
+      <span class="kv"><span class="k">PHASE</span><span class="v" id="pi-phase">&mdash;</span></span>
+      <span class="kv"><span class="k">PIXEL</span><span class="v" id="pi-pixel">&mdash;</span></span>
+      <span class="swatch" id="pi-swatch"></span>
+    </div>
+    <div class="wave-wrap">
+      <canvas id="pins-canvas"></canvas>
+      <div class="wave-scroll-row">
+        <span>Clock scroll</span>
+        <input id="pins-scroll" type="range" min="0" max="100" value="0" />
+        <span class="mono" id="pins-range-lbl">Clocks 0..63</span>
+      </div>
+    </div>
+  </section>
+
   <!-- 5. Verification Dashboard -->
   <section class="card">
     <div class="card-hd">
@@ -1468,6 +1514,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
     window.addEventListener("resize", function () {
       renderWaveform();
       renderHistogram();
+      renderPins();
     });
   }
 
@@ -2335,6 +2382,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
       "python3 -m ui",
       "python3 -m submodules.spu_gamma_tone run --in out/" + sc.name + "/stage0_bridge_out.axis --out /tmp/gamma_check.axis --gamma-sel " + state.curve,
       "python3 -m general check --in out/" + sc.name + "/stage1_gamma_sel" + state.curve + ".axis",
+      "python3 -m general encode --scene " + sc.name + " --out /tmp/in.axis --nibble /tmp/pins.nib --nibble-gap-prob 0.03",
       "python3 -m ui --serve 8765",
     ];
     var cmdList = document.getElementById("cmd-list");
@@ -2372,6 +2420,298 @@ window.DEMO = /*__DEMO_JSON__*/null;
     layer.innerHTML = html.join("");
   }
 
+  // ---------------------------------------------------------------------------
+  // 4-bit chip-pin stream view (decoded from the embedded head of the .nib file)
+  // ---------------------------------------------------------------------------
+  var pinsState = { start: 0, count: 64, hover: -1, decodedFor: null, info: null };
+
+  function decodePins(sc) {
+    if (pinsState.decodedFor === sc.name) return pinsState.info;
+    var p = sc.pins;
+    var info = { n: 0, phase: [], pixel: [], pixVal: [], firstData: -1, firstHblank: -1, vsync: -1, gaps: [] };
+    if (!p) { pinsState.decodedFor = sc.name; pinsState.info = info; return info; }
+    var hp = (p.timing && p.timing.href_pol) ? 1 : 0;
+    var vp = (p.timing && p.timing.vsync_pol) ? 1 : 0;
+    var n = p.embedded_clocks;
+    info.n = n;
+    var npp = 4;
+    var pixIdx = 0, k = 0, acc = 0, groupStart = [], prevV = 0, inLine = false, lineDone = false;
+    for (var i = 0; i < n; i++) {
+      var v = (p.vsync.charCodeAt(i) - 48) ^ vp;
+      var h = (p.href.charCodeAt(i) - 48) ^ hp;
+      if (v && !prevV) { if (info.vsync < 0) info.vsync = i; pixIdx = 0; k = 0; acc = 0; }
+      prevV = v;
+      if (h && !v) {
+        if (info.firstData < 0) info.firstData = i;
+        var nib = parseInt(p.nib.charAt(i), 16);
+        acc = (acc << 4) | nib;
+        info.phase[i] = k;
+        info.pixel[i] = pixIdx;
+        groupStart.push(i);
+        k += 1;
+        inLine = true;
+        if (k === npp) {
+          for (var g = 0; g < groupStart.length; g++) info.pixVal[groupStart[g]] = acc & 0xFFFF;
+          groupStart = [];
+          pixIdx += 1; k = 0; acc = 0;
+          if (pixIdx === sc.width) lineDone = true;
+        }
+      } else {
+        info.phase[i] = -1;
+        info.pixel[i] = -1;
+        if (inLine && info.firstData >= 0) {
+          if (lineDone && info.firstHblank < 0) info.firstHblank = i;
+          else if (!(pixIdx % sc.width === 0 && k === 0)) info.gaps.push(i);
+        }
+      }
+    }
+    pinsState.decodedFor = sc.name;
+    pinsState.info = info;
+    return info;
+  }
+
+  function pinsJump(clk) {
+    var sc = curScene();
+    var info = decodePins(sc);
+    var maxStart = Math.max(0, info.n - pinsState.count);
+    pinsState.start = Math.max(0, Math.min(maxStart, clk - 4));
+    pinsState.hover = clk;
+    renderPins();
+  }
+
+  function renderPins() {
+    var sc = curScene();
+    var card = document.getElementById("pins-card");
+    if (!card) return;
+    var p = sc.pins;
+    if (!p) { card.style.display = "none"; return; }
+    card.style.display = "";
+    var info = decodePins(sc);
+    var t = p.timing || {};
+    document.getElementById("pins-sub").textContent =
+      p.file + " \u00b7 " + p.total_clocks.toLocaleString() + " clocks total (first " + info.n +
+      " shown) \u00b7 vsync_width=" + t.vsync_width + " v_back=" + t.v_back + " h_blank=" + t.h_blank +
+      " gap_prob=" + t.gap_prob;
+
+    var maxStart = Math.max(0, info.n - pinsState.count);
+    pinsState.start = Math.max(0, Math.min(maxStart, pinsState.start));
+    var scroll = document.getElementById("pins-scroll");
+    scroll.max = String(maxStart);
+    scroll.value = String(pinsState.start);
+    var end = Math.min(info.n, pinsState.start + pinsState.count);
+    document.getElementById("pins-range-lbl").textContent = "Clocks " + pinsState.start + ".." + (end - 1);
+
+    var canvas = document.getElementById("pins-canvas");
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var cssW = canvas.clientWidth || 1000;
+    var cssH = 170;
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#0b1120";
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    var labelW = 118;
+    var plotW = cssW - labelW - 12;
+    var nCyc = Math.max(1, end - pinsState.start);
+    var cw = plotW / nCyc;
+    var rows = [
+      { name: "PCLK", color: "#94a3b8", y: 10, h: 18 },
+      { name: "VSYNC", color: "#f472b6", y: 36, h: 18 },
+      { name: "HREF", color: "#22c55e", y: 62, h: 18 },
+      { name: "PIX[3:0]", color: "#e2e8f0", y: 88, h: 26 },
+      { name: "PIXEL", color: "#fcd34d", y: 124, h: 34 },
+    ];
+    ctx.font = "bold 11px monospace";
+    rows.forEach(function (r) {
+      ctx.fillStyle = "#111827";
+      ctx.fillRect(0, r.y - 3, labelW - 4, r.h + 6);
+      ctx.fillStyle = r.color;
+      ctx.fillText(r.name, 8, r.y + r.h / 2 + 4);
+    });
+
+    var hp = t.href_pol ? 1 : 0, vp = t.vsync_pol ? 1 : 0;
+    for (var i = 0; i < nCyc; i++) {
+      var ci = pinsState.start + i;
+      var x0 = labelW + i * cw;
+      var hAct = ((p.href.charCodeAt(ci) - 48) ^ hp) === 1;
+      var vAct = ((p.vsync.charCodeAt(ci) - 48) ^ vp) === 1;
+      if (ci === pinsState.hover) {
+        ctx.fillStyle = "rgba(56,189,248,0.16)";
+        ctx.fillRect(x0, 4, cw, cssH - 8);
+      } else if (!hAct) {
+        ctx.fillStyle = vAct ? "rgba(244,114,182,0.08)" : "rgba(245,158,11,0.07)";
+        ctx.fillRect(x0, 4, cw, cssH - 8);
+      }
+      ctx.strokeStyle = "rgba(51,65,85,0.35)";
+      ctx.beginPath(); ctx.moveTo(x0, 6); ctx.lineTo(x0, cssH - 6); ctx.stroke();
+    }
+
+    // PCLK
+    var rc = rows[0];
+    ctx.strokeStyle = rc.color; ctx.lineWidth = 1.5; ctx.beginPath();
+    for (var j = 0; j < nCyc; j++) {
+      var xa = labelW + j * cw, xm = xa + cw / 2, xb = xa + cw;
+      if (j === 0) ctx.moveTo(xa, rc.y + rc.h);
+      ctx.lineTo(xa, rc.y); ctx.lineTo(xm, rc.y); ctx.lineTo(xm, rc.y + rc.h); ctx.lineTo(xb, rc.y + rc.h);
+    }
+    ctx.stroke();
+
+    function bitRow(row, str) {
+      ctx.strokeStyle = row.color; ctx.lineWidth = 1.8; ctx.beginPath();
+      var prevY = null;
+      for (var q = 0; q < nCyc; q++) {
+        var val = str.charCodeAt(pinsState.start + q) - 48;
+        var x1 = labelW + q * cw, x2 = x1 + cw;
+        var yy = val ? row.y + 1 : row.y + row.h - 1;
+        if (val) { ctx.fillStyle = row.color + "26"; ctx.fillRect(x1, row.y + 1, cw, row.h - 2); }
+        if (prevY === null) ctx.moveTo(x1, yy); else if (prevY !== yy) ctx.lineTo(x1, yy);
+        ctx.lineTo(x2, yy); prevY = yy;
+      }
+      ctx.stroke();
+    }
+    bitRow(rows[1], p.vsync);
+    bitRow(rows[2], p.href);
+
+    // PIX[3:0] bus + PIXEL row (colored by the decoded RGB565 pixel)
+    var rb = rows[3], rp = rows[4];
+    ctx.textAlign = "center";
+    for (var m = 0; m < nCyc; m++) {
+      var cm = pinsState.start + m;
+      var xx = labelW + m * cw;
+      var ph = info.phase[cm];
+      if (ph >= 0) {
+        ctx.strokeStyle = rb.color; ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(xx + 2, rb.y); ctx.lineTo(xx + cw - 2, rb.y);
+        ctx.lineTo(xx + cw, rb.y + rb.h / 2); ctx.lineTo(xx + cw - 2, rb.y + rb.h);
+        ctx.lineTo(xx + 2, rb.y + rb.h); ctx.lineTo(xx, rb.y + rb.h / 2); ctx.closePath();
+        ctx.stroke();
+        if (cw >= 10) {
+          ctx.fillStyle = rb.color; ctx.font = "11px monospace";
+          ctx.fillText(p.nib.charAt(cm), xx + cw / 2, rb.y + rb.h / 2 + 4);
+        }
+        var pv = info.pixVal[cm];
+        if (pv !== undefined) {
+          var parts = rgb565ToParts(pv);
+          ctx.fillStyle = "rgb(" + parts.r8 + "," + parts.g8 + "," + parts.b8 + ")";
+          ctx.fillRect(xx + 1, rp.y + 2, cw - 2, rp.h - 4);
+        }
+      } else {
+        ctx.strokeStyle = "#475569"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(xx, rb.y + rb.h / 2); ctx.lineTo(xx + cw, rb.y + rb.h / 2); ctx.stroke();
+      }
+    }
+    ctx.textAlign = "left";
+    // Second pass: pixel labels on top of the colored nibble cells
+    ctx.font = "10px monospace";
+    for (var lm = 0; lm < nCyc; lm++) {
+      var cl = pinsState.start + lm;
+      if (info.phase[cl] !== 0 || cw * 4 < 40) continue;
+      var lpx = info.pixel[cl];
+      var lpv = info.pixVal[cl];
+      var label = "x=" + (lpx % sc.width) +
+        (lpv !== undefined && cw * 4 >= 76 ? " " + ("000" + lpv.toString(16).toUpperCase()).slice(-4) : "");
+      var tw = ctx.measureText(label).width + 6;
+      var lx = labelW + lm * cw + 2;
+      ctx.fillStyle = "rgba(11,17,32,0.85)";
+      ctx.fillRect(lx, rp.y + rp.h - 15, tw, 13);
+      ctx.fillStyle = "#fcd34d";
+      ctx.fillText(label, lx + 3, rp.y + rp.h - 5);
+    }
+    updatePinsInfo(info, p);
+  }
+
+  function updatePinsInfo(info, p) {
+    var c = pinsState.hover >= 0 ? pinsState.hover : pinsState.start;
+    var sc = curScene();
+    document.getElementById("pi-clk").textContent = String(c);
+    document.getElementById("pi-nib").textContent = p.nib.charAt(c);
+    document.getElementById("pi-href").textContent = p.href.charAt(c);
+    document.getElementById("pi-vsync").textContent = p.vsync.charAt(c);
+    var ph = info.phase[c];
+    var phaseTxt;
+    if (ph >= 0) phaseTxt = "nibble " + (ph + 1) + "/4";
+    else if (p.vsync.charAt(c) === "1") phaseTxt = "vertical sync";
+    else if (info.firstData < 0 || c < info.firstData) phaseTxt = "vertical back porch";
+    else if (info.gaps.indexOf(c) >= 0) phaseTxt = "stall (href low)";
+    else phaseTxt = "horizontal blanking";
+    document.getElementById("pi-phase").textContent = phaseTxt;
+    var sw = document.getElementById("pi-swatch");
+    if (ph >= 0 && info.pixVal[c] !== undefined) {
+      var px = info.pixel[c];
+      var pv = info.pixVal[c];
+      var parts = rgb565ToParts(pv);
+      document.getElementById("pi-pixel").textContent =
+        "(x=" + (px % sc.width) + ", y=" + Math.floor(px / sc.width) + ") = 0x" +
+        ("000" + pv.toString(16).toUpperCase()).slice(-4) + "  R5=" + parts.r5 + " G6=" + parts.g6 + " B5=" + parts.b5;
+      sw.style.background = "rgb(" + parts.r8 + "," + parts.g8 + "," + parts.b8 + ")";
+    } else {
+      document.getElementById("pi-pixel").textContent = "\u2014";
+      sw.style.background = "transparent";
+    }
+  }
+
+  function attachPinsEvents() {
+    var canvas = document.getElementById("pins-canvas");
+    if (!canvas) return;
+    function hitClock(ev) {
+      var rect = canvas.getBoundingClientRect();
+      var x = ev.clientX - rect.left;
+      var labelW = 118;
+      var plotW = rect.width - labelW - 12;
+      var info = decodePins(curScene());
+      var nCyc = Math.max(1, Math.min(info.n, pinsState.start + pinsState.count) - pinsState.start);
+      if (x < labelW) return -1;
+      var idx = Math.floor((x - labelW) / (plotW / nCyc));
+      return idx >= 0 && idx < nCyc ? pinsState.start + idx : -1;
+    }
+    canvas.addEventListener("mousemove", function (ev) {
+      var c = hitClock(ev);
+      if (c !== pinsState.hover) { pinsState.hover = c; renderPins(); }
+    });
+    canvas.addEventListener("wheel", function (ev) {
+      ev.preventDefault();
+      pinsState.start += (ev.deltaY > 0 ? 1 : -1) * Math.max(1, Math.floor(pinsState.count / 8));
+      renderPins();
+    }, { passive: false });
+    document.getElementById("pins-scroll").addEventListener("input", function (e) {
+      pinsState.start = parseInt(e.target.value, 10);
+      renderPins();
+    });
+    document.getElementById("pins-zoom-in").addEventListener("click", function () {
+      pinsState.count = Math.max(16, Math.floor(pinsState.count * 0.7));
+      renderPins();
+    });
+    document.getElementById("pins-zoom-out").addEventListener("click", function () {
+      pinsState.count = Math.min(256, Math.ceil(pinsState.count * 1.4));
+      renderPins();
+    });
+    document.getElementById("pins-jump-vsync").addEventListener("click", function () {
+      var info = decodePins(curScene());
+      pinsJump(Math.max(0, info.vsync));
+    });
+    document.getElementById("pins-jump-first").addEventListener("click", function () {
+      var info = decodePins(curScene());
+      pinsJump(Math.max(0, info.firstData));
+    });
+    document.getElementById("pins-jump-hblank").addEventListener("click", function () {
+      var info = decodePins(curScene());
+      if (info.firstHblank >= 0) pinsJump(info.firstHblank);
+    });
+    document.getElementById("pins-jump-gap").addEventListener("click", function () {
+      var info = decodePins(curScene());
+      var cur = pinsState.hover >= 0 ? pinsState.hover : pinsState.start;
+      for (var g = 0; g < info.gaps.length; g++) {
+        if (info.gaps[g] > cur) { pinsJump(info.gaps[g]); return; }
+      }
+      if (info.gaps.length) pinsJump(info.gaps[0]);
+    });
+  }
+
   function renderAll() {
     syncControls();
     buildViewportDom();
@@ -2379,6 +2719,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
     renderToneCurve();
     renderHistogram();
     renderInspector();
+    renderPins();
     renderVerification();
     renderPipeBeats();
   }
@@ -2412,10 +2753,12 @@ window.DEMO = /*__DEMO_JSON__*/null;
   // Boot
   parseHash();
   initControls();
+  attachPinsEvents();
   syncControls();
   buildViewportDom();
   renderToneCurve();
   renderInspector();
+  renderPins();
   renderVerification();
   renderPipeBeats();
 

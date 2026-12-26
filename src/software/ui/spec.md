@@ -31,7 +31,8 @@ Run from `src/software/`:
 | :---- | :---- | :---- |
 | `--scene NAME [...]` | all built-in | Select synthetic scene(s): `night_street`, `color_ramp`, `sunset_ball` |
 | `--all-scenes` | default | Run all built-in synthetic scenes |
-| `--input PATH [...]` | `None` | Load user GIF, PNG directory, Y4M, or still image |
+| `--input PATH [...]` | `None` | Load user GIF, PNG directory, Y4M, still image, or (with `ffmpeg`) MP4/MOV/MKV/AVI/WEBM |
+| `--fit crop\|stretch\|pad` | `crop` | Aspect-ratio handling for `--input` videos |
 | `--frames N` | `24` | Number of frames per scene |
 | `--width W` / `--height H` | `160` / `120` | Frame dimensions in pixels |
 | `--trace-frames K\|all` | `2` | Number of frames written to `.axis`/`.memh` trace files |
@@ -74,6 +75,11 @@ Every `python3 -m ui` run enforces all seven checks per scene:
 - `(e)` `gamma_sel = 0` (Linear) output beats equal input beats.
 - `(f)` Frame-0 `process_stream` (LUT16) output equals per-pixel `process_pixel` formula.
 - `(g)` Hardware split run leaves every pixel with `x < split_x` completely unchanged.
+- `(h)` The 4-bit chip-pin streams (`pins_in_rgb565.nib`, `pins_in_gray8.nib`, camera-like DVP timing with random stalls) read back from disk decode to the expected beats: RGB565 pins equal the stage-0 beats; GRAY8 pins equal `gray8_to565(BT.601 Y)`.
+
+### 5.1 4-bit Chip-Pin Stream Panel
+
+The **P** panel draws the first 3000 pin clocks of frame 0, read back from `pins_in_rgb565.nib`: `PCLK`, `VSYNC`, `HREF`, `PIX[3:0]`, and a `PIXEL` row that colors every nibble with the RGB565 pixel it belongs to. Buttons jump to the vsync pulse, the first pixel, the first horizontal blanking, and the next random stall; hovering a clock shows its phase (vertical sync / back porch / nibble k of 4 / blanking / stall) and the decoded pixel.
 
 ### 6. Offline Constraints & Robustness
 

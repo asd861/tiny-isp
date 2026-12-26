@@ -1,20 +1,31 @@
-"""Video and image sequence I/O for tiny-isp (Python 3.6 + Pillow 5.1.1 only).
+"""Video and image sequence I/O for tiny-isp (Python 3.6 + Pillow 5.1.1, optional ffmpeg).
 
 Supported inputs in load_video():
   - Animated or static .gif
   - Directory of .png / .jpg / .jpeg / .bmp images (sorted)
   - Uncompressed 8-bit .y4m (C420, C420jpeg, C420mpeg2, C444) via BT.601 integer math
   - Single still image (returns 1 frame)
+  - Compressed video (.mp4, .mov, .mkv, .avi, .webm, ...) when an ffmpeg executable is
+    available: $TINYISP_FFMPEG, else `ffmpeg` on PATH (ffprobe: $TINYISP_FFPROBE, PATH,
+    or next to ffmpeg). ffmpeg only decodes to raw RGB; cropping/resizing is done here
+    by the same code as every other input, so results do not depend on the source format.
 
-Compressed container formats (.mp4, .avi, .mov, .mkv, .webm, etc.) raise a
-ValueError with an ffmpeg conversion hint.
+Aspect-ratio handling (`fit`):
+  - "crop"    (default) center-crop the source to the target aspect ratio, then resize
+  - "stretch" resize directly (may distort)
+  - "pad"     resize to fit inside the target and pad with black (letterbox)
 """
 
 import os
+import shutil
+import subprocess
+import tempfile
 
 from PIL import Image
 
-_UNSUPPORTED_VIDEO_EXTS = (
+from .axis import check_frame_size
+
+_FFMPEG_VIDEO_EXTS = (
     ".mp4",
     ".avi",
     ".mov",
@@ -23,9 +34,13 @@ _UNSUPPORTED_VIDEO_EXTS = (
     ".flv",
     ".wmv",
     ".m4v",
+    ".mpg",
+    ".mpeg",
+    ".ts",
 )
 _IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
 _SUPPORTED_Y4M_CS = ("C420", "C420jpeg", "C420mpeg2", "C444")
+FIT_MODES = ("crop", "stretch", "pad")
 
 # Precomputed BT.601 limited-range integer YUV -> RGB lookup tables
 _CY = [298 * (y - 16) + 128 for y in range(256)]
@@ -49,21 +64,50 @@ def _clamp8(v):
     return v
 
 
-def _resize_rgb(img, width, height):
+def _resize_rgb(img, width, height, fit="crop"):
+    """Convert to RGB and fit into width x height using the given aspect mode."""
     if img.mode != "RGB":
         img = img.convert("RGB")
-    if img.size != (width, height):
-        img = img.resize((width, height), Image.BILINEAR)
-    return img
+    src_w, src_h = img.size
+    if (src_w, src_h) == (width, height):
+        return img
+    if fit == "stretch":
+        return img.resize((width, height), Image.BILINEAR)
+    if fit == "crop":
+        # Integer center crop to the target aspect ratio, then resize.
+        if src_w * height > src_h * width:
+            crop_w = max(1, (src_h * width + height // 2) // height)
+            left = (src_w - crop_w) // 2
+            img = img.crop((left, 0, left + crop_w, src_h))
+        elif src_w * height < src_h * width:
+            crop_h = max(1, (src_w * height + width // 2) // width)
+            top = (src_h - crop_h) // 2
+            img = img.crop((0, top, src_w, top + crop_h))
+        if img.size != (width, height):
+            img = img.resize((width, height), Image.BILINEAR)
+        return img
+    if fit == "pad":
+        # Scale to fit inside the target, then letterbox / pillarbox with black.
+        if src_w * height >= src_h * width:
+            new_w = width
+            new_h = max(1, (src_h * width + src_w // 2) // src_w)
+        else:
+            new_h = height
+            new_w = max(1, (src_w * height + src_h // 2) // src_h)
+        scaled = img if (new_w, new_h) == (src_w, src_h) else img.resize((new_w, new_h), Image.BILINEAR)
+        canvas = Image.new("RGB", (width, height), (0, 0, 0))
+        canvas.paste(scaled, ((width - new_w) // 2, (height - new_h) // 2))
+        return canvas
+    raise ValueError("fit must be one of {}, got {!r}".format(", ".join(FIT_MODES), fit))
 
 
-def _load_gif(path, width, height, max_frames):
+def _load_gif(path, width, height, max_frames, fit="crop"):
     frames = []
     with open(path, "rb") as fh:
         im = Image.open(fh)
         is_animated = getattr(im, "is_animated", False)
         if not is_animated:
-            return [_resize_rgb(im.copy(), width, height)]
+            return [_resize_rgb(im.copy(), width, height, fit)]
         n_frames = getattr(im, "n_frames", 1)
         limit = n_frames if max_frames is None else min(n_frames, max_frames)
         canvas = None
@@ -75,13 +119,13 @@ def _load_gif(path, width, height, max_frames):
                 canvas = rgba.copy()
             else:
                 canvas = Image.alpha_composite(canvas, rgba)
-            frames.append(_resize_rgb(canvas.convert("RGB"), width, height))
+            frames.append(_resize_rgb(canvas.convert("RGB"), width, height, fit))
             if disposal == 2:
                 canvas = None
     return frames
 
 
-def _load_dir(dirpath, width, height, max_frames):
+def _load_dir(dirpath, width, height, max_frames, fit="crop"):
     entries = sorted(
         name
         for name in os.listdir(dirpath)
@@ -96,7 +140,7 @@ def _load_dir(dirpath, width, height, max_frames):
     for name in entries:
         full_path = os.path.join(dirpath, name)
         with Image.open(full_path) as im:
-            frames.append(_resize_rgb(im.copy(), width, height))
+            frames.append(_resize_rgb(im.copy(), width, height, fit))
     return frames
 
 
@@ -197,7 +241,7 @@ def _yuv420_to_rgb_bytes(y_plane, u_plane, v_plane, src_w, src_h):
     return bytes(out)
 
 
-def _load_y4m(path, width, height, max_frames):
+def _load_y4m(path, width, height, max_frames, fit="crop"):
     frames = []
     with open(path, "rb") as fh:
         header = fh.readline()
@@ -230,36 +274,146 @@ def _load_y4m(path, width, height, max_frames):
             else:
                 rgb_bytes = _yuv420_to_rgb_bytes(y_plane, u_plane, v_plane, src_w, src_h)
             img = Image.frombytes("RGB", (src_w, src_h), rgb_bytes)
-            frames.append(_resize_rgb(img, width, height))
+            frames.append(_resize_rgb(img, width, height, fit))
 
     if not frames:
         raise ValueError("no frames found in Y4M file: {}".format(path))
     return frames
 
 
-def load_video(path, width=160, height=120, max_frames=24):
-    """Load video or image input and return a list of WxH PIL RGB Images."""
+def _which_executable(env_var, name, sibling_of=None):
+    override = os.environ.get(env_var)
+    if override:
+        if os.path.isfile(override) and os.access(override, os.X_OK):
+            return override
+        raise ValueError("{}={!r} is not an executable file".format(env_var, override))
+    found = shutil.which(name)
+    if found:
+        return found
+    if sibling_of:
+        candidate = os.path.join(os.path.dirname(sibling_of), name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def find_ffmpeg():
+    """Return the ffmpeg executable path ($TINYISP_FFMPEG, then PATH), or None."""
+    return _which_executable("TINYISP_FFMPEG", "ffmpeg")
+
+
+def find_ffprobe(ffmpeg_path=None):
+    """Return the ffprobe executable path ($TINYISP_FFPROBE, PATH, or next to ffmpeg)."""
+    return _which_executable("TINYISP_FFPROBE", "ffprobe", sibling_of=ffmpeg_path)
+
+
+def _ffmpeg_missing_error(path, ext, max_frames):
+    return ValueError(
+        "reading {!r} ({}) needs ffmpeg, which was not found. Install ffmpeg (or set "
+        "TINYISP_FFMPEG=/path/to/ffmpeg), or convert the file first, e.g.: "
+        "ffmpeg -i {} -frames:v {} clip.y4m".format(
+            path, ext, path, max_frames if max_frames is not None else 24
+        )
+    )
+
+
+def _probe_video_size(ffprobe, path):
+    cmd = [
+        ffprobe, "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", path,
+    ]
+    try:
+        out = subprocess.check_output(cmd, stderr=subprocess.STDOUT, universal_newlines=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        detail = getattr(exc, "output", "") or str(exc)
+        raise ValueError("ffprobe could not read {!r}: {}".format(path, detail.strip()))
+    for line in out.splitlines():
+        line = line.strip()
+        if "x" in line:
+            w_str, h_str = line.split("x", 1)
+            try:
+                src_w, src_h = int(w_str), int(h_str)
+            except ValueError:
+                continue
+            if src_w > 0 and src_h > 0:
+                return src_w, src_h
+    raise ValueError("ffprobe found no video stream size in {!r}: {!r}".format(path, out.strip()))
+
+
+def _load_ffmpeg(path, width, height, max_frames, fit="crop"):
+    ext = os.path.splitext(path)[1].lower()
+    ffmpeg = find_ffmpeg()
+    if ffmpeg is None:
+        raise _ffmpeg_missing_error(path, ext, max_frames)
+    ffprobe = find_ffprobe(ffmpeg)
+    if ffprobe is None:
+        raise ValueError(
+            "reading {!r} needs ffprobe (shipped with ffmpeg) but it was not found; "
+            "set TINYISP_FFPROBE=/path/to/ffprobe".format(path)
+        )
+    src_w, src_h = _probe_video_size(ffprobe, path)
+
+    # Decode only: raw RGB24 at native size, no scaling/rotation inside ffmpeg.
+    cmd = [ffmpeg, "-v", "error", "-noautorotate", "-i", path, "-an", "-sn"]
+    if max_frames is not None:
+        cmd += ["-frames:v", str(int(max_frames))]
+    cmd += ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+
+    frame_bytes = src_w * src_h * 3
+    frames = []
+    with tempfile.TemporaryFile() as err_fh:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err_fh)
+        try:
+            while max_frames is None or len(frames) < max_frames:
+                buf = proc.stdout.read(frame_bytes)
+                if not buf:
+                    break
+                if len(buf) < frame_bytes:
+                    raise ValueError(
+                        "ffmpeg returned a truncated frame ({} of {} bytes) for {!r}".format(
+                            len(buf), frame_bytes, path
+                        )
+                    )
+                img = Image.frombytes("RGB", (src_w, src_h), buf)
+                frames.append(_resize_rgb(img, width, height, fit))
+        finally:
+            proc.stdout.close()
+            returncode = proc.wait()
+        err_fh.seek(0)
+        err_text = err_fh.read().decode("utf-8", errors="replace").strip()
+
+    if returncode != 0 and not frames:
+        raise ValueError("ffmpeg failed to decode {!r}: {}".format(path, err_text))
+    if not frames:
+        raise ValueError("ffmpeg decoded no frames from {!r}".format(path))
+    return frames
+
+
+def load_video(path, width=160, height=120, max_frames=24, fit="crop"):
+    """Load video or image input and return a list of WxH PIL RGB Images.
+
+    width/height must be legal chip frame sizes (multiples of 4 in 4..1020).
+    fit selects aspect-ratio handling: "crop" (default), "stretch", or "pad".
+    """
+    check_frame_size(width, height)
+    if fit not in FIT_MODES:
+        raise ValueError("fit must be one of {}, got {!r}".format(", ".join(FIT_MODES), fit))
     if not os.path.exists(path):
         raise FileNotFoundError("input path does not exist: {}".format(path))
 
     if os.path.isdir(path):
-        return _load_dir(path, width, height, max_frames)
+        return _load_dir(path, width, height, max_frames, fit)
 
     ext = os.path.splitext(path)[1].lower()
-    if ext in _UNSUPPORTED_VIDEO_EXTS:
-        raise ValueError(
-            "unsupported compressed video format {!r}; convert elsewhere first, e.g.: "
-            "ffmpeg -i {} -vf scale={}:{} -frames:v {} out.gif".format(
-                ext, path, width, height, max_frames if max_frames is not None else 24
-            )
-        )
+    if ext in _FFMPEG_VIDEO_EXTS:
+        return _load_ffmpeg(path, width, height, max_frames, fit)
     if ext == ".y4m":
-        return _load_y4m(path, width, height, max_frames)
+        return _load_y4m(path, width, height, max_frames, fit)
     if ext == ".gif":
-        return _load_gif(path, width, height, max_frames)
+        return _load_gif(path, width, height, max_frames, fit)
 
     with Image.open(path) as im:
-        return [_resize_rgb(im.copy(), width, height)]
+        return [_resize_rgb(im.copy(), width, height, fit)]
 
 
 def save_gif(frames, path, fps=12):

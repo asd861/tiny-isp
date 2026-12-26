@@ -2,7 +2,7 @@
 
 from PIL import Image
 
-from .axis import Beat, StreamInfo, TUSER_LEFT_RAW, TUSER_SOF
+from .axis import Beat, StreamInfo, TUSER_LEFT_RAW, TUSER_SOF, check_frame_size
 from .rgb565 import get_to888_lut
 
 
@@ -31,10 +31,14 @@ def frames_to_beats(frames, split_x=None):
 
     Beat order is frame-major, row-major, left-to-right.
     Pixel (y=0, x=0) of every frame has TUSER_SOF set.
-    Pixels with x < split_x have TUSER_LEFT_RAW set.
+    Pixels with x < split_x have TUSER_LEFT_RAW set. This is a convenience for
+    testing individual ISP stages; in the chip, spu_in_unpack sets TUSER_LEFT_RAW
+    from the SPLIT_X register and the 4-bit pins never carry it.
     Pixels with x == width - 1 have TLAST set.
+    Frame size must be legal for the chip (see axis.check_frame_size).
     """
     rgb_frames, width, height = _check_frames(frames)
+    check_frame_size(width, height)
     num_frames = len(rgb_frames)
 
     if split_x is not None:

@@ -15,7 +15,7 @@ _SW_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SW_ROOT not in sys.path:
     sys.path.insert(0, _SW_ROOT)
 
-from general import axis, bridge, video_io, scenes
+from general import axis, bridge, nibble, video_io, scenes
 from submodules.spu_gamma_tone import gamma_tone
 from ui import build_ui
 
@@ -182,6 +182,49 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
     vcd_beats = min(4 * width, len(in_beats))
     axis.write_vcd(vcd_path, in_beats, max_beats=vcd_beats, stall_prob=0.25, seed=1)
     _record_file(manifest, out_dir, vcd_path, "vcd", vcd_beats)
+
+    # 4-bit chip-pin streams (camera-like DVP timing with a few random href stalls)
+    pin_timing = nibble.PinTiming(gap_prob=0.03, seed=7)
+    trace_frames_list = frames[:trace_frames]
+    pins_meta = {}
+    for pin_fmt in ("RGB565", "GRAY8"):
+        pins = nibble.frames_to_nibbles(trace_frames_list, fmt=pin_fmt, timing=pin_timing)
+        pins_path = os.path.join(sdir, "pins_in_{}.nib".format(pin_fmt.lower()))
+        nibble.write_nibble_trace(
+            pins_path, pins,
+            comments=(
+                "scene={}".format(name),
+                "width={} height={} frames={} format={}".format(width, height, trace_frames, pin_fmt),
+                "nibble_lsb_first=0",
+                "timing: " + " ".join(
+                    "{}={}".format(k, v) for k, v in sorted(pin_timing.as_dict().items())
+                ),
+            ),
+        )
+        _record_file(manifest, out_dir, pins_path, "nib", len(pins))
+        if pin_fmt == "RGB565":
+            expected_pin_beats = in_trace_beats  # pins carry no LEFT_RAW; in_beats has none
+            check_id, label = "h_pins_rgb565", "4-bit pins (RGB565) decode == stage0 beats"
+        else:
+            expected_pin_beats = nibble.frames_to_gray8_beats(trace_frames_list)
+            check_id, label = "h_pins_gray8", "4-bit pins (GRAY8, BT.601 Y) decode == gray8_to565(Y)"
+        try:
+            dec = nibble.nibbles_to_beats(nibble.read_nibble_trace(pins_path), width, height, fmt=pin_fmt)
+            cmp_p = axis.compare_beats(expected_pin_beats, dec, width, height, max_report=3)
+        except ValueError as exc:
+            cmp_p = ["decode error: {}".format(exc)]
+        active = sum(1 for (_n, h, _v) in pins if h)
+        _add_check(
+            checks, name, check_id, label, not cmp_p,
+            "exact ({} beats from {} clocks, {} idle)".format(
+                len(expected_pin_beats), len(pins), len(pins) - active
+            ) if not cmp_p else "; ".join(cmp_p[:2]),
+        )
+        pins_meta[pin_fmt] = {
+            "file": "{}/{}".format(name, os.path.basename(pins_path)),
+            "clocks": len(pins),
+            "active": active,
+        }
 
     # Stage 1: spu_gamma_tone for sel 0..3
     for sel in range(4):
@@ -362,6 +405,8 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
         "recommended_curve": rec_sel,
         "total_beats": len(in_beats),
         "trace_beats": len(in_trace_beats),
+        "pins": pins_meta,
+        "pin_timing": pin_timing.as_dict(),
         "elapsed_s": round(elapsed, 3),
     }
 
@@ -395,6 +440,8 @@ def parse_args(argv):
     parser.add_argument("--frames", type=int, default=24, help="Number of frames per scene (default: 24)")
     parser.add_argument("--width", type=int, default=160, help="Frame width (default: 160)")
     parser.add_argument("--height", type=int, default=120, help="Frame height (default: 120)")
+    parser.add_argument("--fit", choices=list(video_io.FIT_MODES), default="crop",
+                        help="Aspect-ratio handling for --input videos (default: crop)")
     parser.add_argument("--trace-frames", default="2", help="Frames to save in .axis/.memh traces, or 'all' (default: 2)")
     parser.add_argument("--quick", action="store_true", help="Fast smoke test: 1 scene (night_street), 8 frames")
     parser.add_argument("--out", default="out", help="Output directory (default: out)")
@@ -405,6 +452,11 @@ def parse_args(argv):
 def main(argv=None):
     args = parse_args(argv if argv is not None else sys.argv[1:])
     t_start = time.time()
+    try:
+        axis.check_frame_size(args.width, args.height)
+    except ValueError as exc:
+        print("ERROR: {}".format(exc), file=sys.stderr)
+        return 2
 
     if args.trace_frames != "all":
         tf_val = int(args.trace_frames)
@@ -453,7 +505,8 @@ def main(argv=None):
                     sname = "{}_{}".format(base_name, k)
                     k += 1
                 used_names.add(sname)
-                frames = video_io.load_video(inp, width=args.width, height=args.height, max_frames=args.frames)
+                frames = video_io.load_video(inp, width=args.width, height=args.height,
+                                             max_frames=args.frames, fit=args.fit)
                 if not frames:
                     print("ERROR: no frames loaded from {}".format(inp), file=sys.stderr)
                     return 2

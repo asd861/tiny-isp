@@ -6,8 +6,8 @@ from . import nibble
 from . import rgb565
 from . import scenes
 from . import video_io
-from .axis import Beat, StreamInfo, TUSER_LEFT_RAW, TUSER_SOF
-from .rgb565 import gray8_to565, pack565, to888, unpack565
+from .axis import Beat, StreamInfo, TUSER_LEFT_RAW, TUSER_SOF, check_frame_size
+from .rgb565 import gray8_to565, pack565, rgb888_to_gray8, to888, unpack565
 
 __all__ = [
     "axis",
@@ -20,8 +20,10 @@ __all__ = [
     "StreamInfo",
     "TUSER_SOF",
     "TUSER_LEFT_RAW",
+    "check_frame_size",
     "pack565",
     "unpack565",
     "to888",
     "gray8_to565",
+    "rgb888_to_gray8",
 ]

@@ -12,6 +12,10 @@ RGB565 -> RGB888 uses MSB bit replication:
     B8 = (B5 << 3) | (B5 >> 2)
 
 Gray8 -> RGB565 maps Y to {Y[7:3], Y[7:2], Y[7:3]}.
+
+RGB888 -> Gray8 (test-bench side, used to build Gray8 pin streams) uses BT.601
+integer luma:
+    Y = (77*R + 150*G + 29*B) >> 8
 """
 
 _TO888_LUT = None
@@ -52,6 +56,15 @@ def gray8_to565(y):
     if not (0 <= y <= 255):
         raise ValueError("Gray8 value must be in 0..255, got {}".format(y))
     return ((y >> 3) << 11) | ((y >> 2) << 5) | (y >> 3)
+
+
+def rgb888_to_gray8(r8, g8, b8):
+    """BT.601 integer luma: Y = (77*R + 150*G + 29*B) >> 8 (weights sum to 256)."""
+    if not (0 <= r8 <= 255 and 0 <= g8 <= 255 and 0 <= b8 <= 255):
+        raise ValueError(
+            "RGB888 channels must be in 0..255, got ({}, {}, {})".format(r8, g8, b8)
+        )
+    return (77 * r8 + 150 * g8 + 29 * b8) >> 8
 
 
 def get_to888_lut():

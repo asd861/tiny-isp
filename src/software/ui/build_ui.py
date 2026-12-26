@@ -11,7 +11,7 @@ _SW_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SW_ROOT not in sys.path:
     sys.path.insert(0, _SW_ROOT)
 
-from general import axis
+from general import axis, nibble
 from submodules.spu_gamma_tone import gamma_tone
 
 
@@ -63,6 +63,22 @@ def _pack_frame0_tap_from_axis(path, width, height):
         "tdata": tdata_hex,
         "tuser": tuser_hex,
         "tlast": tlast_str,
+    }
+
+
+PINS_EMBED_CLOCKS = 3000  # first N pin clocks of frame 0 embedded for the 4-bit pin waveform
+
+
+def _pack_pins_from_nib(path, max_clocks=PINS_EMBED_CLOCKS):
+    """Read the head of a .nib pin trace FROM DISK and pack it compactly for JS."""
+    pins = nibble.read_nibble_trace(path)
+    head = pins[:max_clocks]
+    return {
+        "nib": "".join("{:X}".format(n & 0xF) for (n, _h, _v) in head),
+        "href": "".join("1" if h else "0" for (_n, h, _v) in head),
+        "vsync": "".join("1" if v else "0" for (_n, _h, v) in head),
+        "embedded_clocks": len(head),
+        "total_clocks": len(pins),
     }
 
 
@@ -127,6 +143,16 @@ def build_demo_html(out_dir, template_path=None, html_path=None, report=None):
         split_tap["file"] = "{}/split_gamma_sel{}.axis".format(name, rec_sel)
 
         # Ensure file manifest entries have sha256 if caller didn't populate
+        pins_payload = None
+        pins_meta = s_meta.get("pins", {}).get("RGB565")
+        if pins_meta:
+            pins_payload = _pack_pins_from_nib(os.path.join(out_dir, pins_meta["file"]))
+            pins_payload.update({
+                "file": pins_meta["file"],
+                "fmt": "RGB565",
+                "nibble_lsb_first": 0,
+                "timing": s_meta.get("pin_timing", {}),
+            })
         scenes_payload.append({
             "name": name,
             "label": _default_scene_label(name),
@@ -141,6 +167,7 @@ def build_demo_html(out_dir, template_path=None, html_path=None, report=None):
             "input_sprite": _file_to_data_uri(input_sprite_path, "image/png"),
             "output_sprites": output_sprites,
             "split_sprite": _file_to_data_uri(split_sprite_path, "image/png"),
+            "pins": pins_payload,
             "taps": {
                 "bridge": bridge_tap,
                 "gamma": gamma_taps,

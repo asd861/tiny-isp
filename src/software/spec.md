@@ -83,7 +83,8 @@ When additional `submodules/spu_*` stages are implemented, they insert sequentia
    - `stage0_bridge_out.axis` and `.memh` (stimulus for RTL DUT)
    - `stage1_gamma_sel{0..3}.axis` and `.memh` (expected output for each `gamma_sel`)
    - `split_gamma_sel{K}.axis` (expected output with `TUSER[1]=1` on `x < width//2`)
-   - `frame0_bridge.vcd` (cycle-level AXI4-Stream waveform with `stall_prob=0.25`)
+   - `frame0_bridge.vcd` (cycle-level AXI4-Stream waveform at 24 MHz with `stall_prob=0.25`)
+   - `pins_in_rgb565.nib` / `pins_in_gray8.nib` (4-bit chip-pin stimulus with camera-like DVP timing)
    - `out/report.json` (machine-readable PASS/FAIL checks and SHA-256 digests)
 2. **Drive RTL in Verilog / cocotb**:
    - Verilog testbenches can load stimulus directly via `$readmemh("stage0_bridge_out.memh", mem)` where each 5-hex-digit word encodes `(tlast << 18) | (tuser << 16) | tdata`.
@@ -96,6 +97,7 @@ When additional `submodules/spu_*` stages are implemented, they insert sequentia
    - `(e)` `gamma_sel=0` (Linear) output beats equal input beats exactly.
    - `(f)` Frame-0 `process_stream` (LUT16) output matches per-pixel `process_pixel` formula.
    - `(g)` Split-screen run leaves every pixel with `x < split_x` completely unchanged.
+   - `(h)` 4-bit chip-pin streams (`pins_in_rgb565.nib`, `pins_in_gray8.nib`) decode back to the expected beats.
 
 ---
 

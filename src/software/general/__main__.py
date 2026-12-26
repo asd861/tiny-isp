@@ -2,9 +2,10 @@
 
 Usage (from src/software):
     python3 -m general encode --input X|--scene NAME --out f.axis
-        [--width W --height H --frames N --split-x S --memh m.memh
+        [--width W --height H --frames N --fit crop|stretch|pad --split-x S --memh m.memh
          --vcd v.vcd --vcd-max-beats M --vcd-stall-prob P --vcd-seed SEED
-         --annotate --nibble n.nib --nibble-lsb-first]
+         --annotate --nibble n.nib --nibble-fmt RGB565|GRAY8 --nibble-lsb-first
+         --nibble-gap-prob P]
     python3 -m general decode --in f.axis --out out.gif|out_dir/|out.y4m
         [--sprite s.png --fps 12]
     python3 -m general check --in f.axis
@@ -33,9 +34,10 @@ def _cmd_encode(args):
         source_comment = "source=scene:{}".format(args.scene)
     else:
         frames = video_io.load_video(
-            args.input, width=args.width, height=args.height, max_frames=args.frames
+            args.input, width=args.width, height=args.height, max_frames=args.frames,
+            fit=args.fit,
         )
-        source_comment = "source={}".format(args.input)
+        source_comment = "source={} fit={}".format(args.input, args.fit)
 
     beats, info = bridge.frames_to_beats(frames, split_x=args.split_x)
     comments = [source_comment]
@@ -55,21 +57,24 @@ def _cmd_encode(args):
             seed=args.vcd_seed,
         )
     if args.nibble:
-        nibs = nibble.beats_to_nibbles(
-            beats,
-            info.width,
-            info.height,
-            fmt=info.fmt,
+        timing = nibble.PinTiming(gap_prob=args.nibble_gap_prob)
+        nibs = nibble.frames_to_nibbles(
+            frames,
+            fmt=args.nibble_fmt,
             nibble_lsb_first=args.nibble_lsb_first,
+            timing=timing,
         )
         nibble.write_nibble_trace(
             args.nibble,
             nibs,
             comments=[
                 "width={} height={} frames={} format={}".format(
-                    info.width, info.height, info.frames, info.fmt
+                    info.width, info.height, info.frames, args.nibble_fmt
                 ),
                 "nibble_lsb_first={}".format(1 if args.nibble_lsb_first else 0),
+                "timing: " + " ".join(
+                    "{}={}".format(k, v) for k, v in sorted(timing.as_dict().items())
+                ),
             ],
         )
 
@@ -146,6 +151,8 @@ def main(argv=None):
     p_enc.add_argument("--width", type=int, default=160, help="Frame width (default 160)")
     p_enc.add_argument("--height", type=int, default=120, help="Frame height (default 120)")
     p_enc.add_argument("--frames", type=int, default=24, help="Frame count / max frames (default 24)")
+    p_enc.add_argument("--fit", choices=list(video_io.FIT_MODES), default="crop",
+                       help="Aspect-ratio handling for --input (default crop)")
     p_enc.add_argument("--split-x", type=int, default=None, help="Set TUSER_LEFT_RAW for x < split_x")
     p_enc.add_argument("--memh", help="Optional Verilog $readmemh output path")
     p_enc.add_argument("--vcd", help="Optional cycle-level VCD output path")
@@ -154,7 +161,11 @@ def main(argv=None):
     p_enc.add_argument("--vcd-seed", type=int, default=1, help="RNG seed for VCD stalls")
     p_enc.add_argument("--annotate", action="store_true", help="Annotate each trace line with f/y/x")
     p_enc.add_argument("--nibble", help="Optional provisional 4-bit pin nibble trace path")
+    p_enc.add_argument("--nibble-fmt", choices=list(nibble.FORMATS), default="RGB565",
+                       help="Pin pixel format (default RGB565)")
     p_enc.add_argument("--nibble-lsb-first", action="store_true", help="Emit low nibble first")
+    p_enc.add_argument("--nibble-gap-prob", type=float, default=0.0,
+                       help="Probability of random href-low stall cycles (default 0)")
 
     p_dec = sub.add_parser("decode", help="Decode .axis trace to GIF, PNG dir, or Y4M")
     p_dec.add_argument("--in", dest="infile", required=True, help="Input .axis trace file")
@@ -168,16 +179,21 @@ def main(argv=None):
     sub.add_parser("scenes", help="List built-in synthetic scenes")
 
     args = parser.parse_args(argv)
-    if args.cmd == "encode":
-        return _cmd_encode(args)
-    if args.cmd == "decode":
-        return _cmd_decode(args)
-    if args.cmd == "check":
-        return _cmd_check(args)
-    if args.cmd == "scenes":
-        return _cmd_scenes(args)
-    parser.print_help()
-    return 2
+    handlers = {
+        "encode": _cmd_encode,
+        "decode": _cmd_decode,
+        "check": _cmd_check,
+        "scenes": _cmd_scenes,
+    }
+    handler = handlers.get(args.cmd)
+    if handler is None:
+        parser.print_help()
+        return 2
+    try:
+        return handler(args)
+    except (ValueError, FileNotFoundError) as exc:
+        sys.stderr.write("error: {}\n".format(exc))
+        return 2
 
 
 if __name__ == "__main__":

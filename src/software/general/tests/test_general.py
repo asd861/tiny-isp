@@ -2,8 +2,11 @@
 
 import os
 import shutil
+import stat
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from PIL import Image
 
@@ -133,16 +136,34 @@ class TestRgb565AndAxis(unittest.TestCase):
         self.assertTrue(any("tdata" in e for e in errs), errs)
 
     def test_compare_beats(self):
-        frames = scenes.make_scene("color_ramp", width=4, height=2, frames=2)
+        frames = scenes.make_scene("color_ramp", width=4, height=4, frames=2)
         beats, _info = bridge.frames_to_beats(frames)
-        self.assertEqual(axis.compare_beats(beats, beats, width=4, height=2), [])
+        self.assertEqual(axis.compare_beats(beats, beats, width=4, height=4), [])
 
         modified = list(beats)
-        b = modified[9]  # f=1, y=0, x=1
-        modified[9] = axis.Beat(b.tdata ^ 0x00FF, b.tuser, b.tlast)
-        mismatches = axis.compare_beats(beats, modified, width=4, height=2)
+        b = modified[17]  # f=1, y=0, x=1
+        modified[17] = axis.Beat(b.tdata ^ 0x00FF, b.tuser, b.tlast)
+        mismatches = axis.compare_beats(beats, modified, width=4, height=4)
         self.assertEqual(len(mismatches), 1)
         self.assertIn("f=1 y=0 x=1", mismatches[0])
+
+    def test_frame_size_rules(self):
+        for w, h in ((4, 4), (160, 120), (1020, 1020), (8, 1020)):
+            axis.check_frame_size(w, h)
+        for w, h in ((10, 4), (4, 2), (0, 4), (1024, 4), (160, 122), (3, 3)):
+            with self.assertRaises(ValueError):
+                axis.check_frame_size(w, h)
+        bad = [Image.new("RGB", (10, 4))]
+        with self.assertRaises(ValueError):
+            bridge.frames_to_beats(bad)
+
+    def test_rgb888_to_gray8(self):
+        self.assertEqual(rgb565.rgb888_to_gray8(0, 0, 0), 0)
+        self.assertEqual(rgb565.rgb888_to_gray8(255, 255, 255), 255)
+        self.assertEqual(rgb565.rgb888_to_gray8(255, 0, 0), 76)
+        self.assertEqual(rgb565.rgb888_to_gray8(0, 255, 0), 149)
+        self.assertEqual(rgb565.rgb888_to_gray8(0, 0, 255), 28)
+        self.assertEqual(rgb565.rgb888_to_gray8(200, 100, 50), (77 * 200 + 150 * 100 + 29 * 50) >> 8)
 
     def test_trace_and_memh_round_trip(self):
         tmpdir = tempfile.mkdtemp(prefix="tinyisp_axis_")
@@ -200,6 +221,10 @@ class TestRgb565AndAxis(unittest.TestCase):
             beats, _info = bridge.frames_to_beats(frames, split_x=4)
             vcd_path = os.path.join(tmpdir, "stalled.vcd")
             axis.write_vcd(vcd_path, beats, stall_prob=0.3, seed=7)
+            with open(vcd_path, "r", encoding="utf-8") as fh:
+                vcd_text = fh.read()
+            self.assertIn("$timescale 1ps $end", vcd_text)
+            self.assertIn("#20833", vcd_text)  # first rising edge: ~24 MHz half period
 
             hs_beats, stability_errors = _parse_vcd_handshakes(vcd_path)
             self.assertEqual(stability_errors, [])
@@ -221,13 +246,13 @@ class TestBridgeScenesVideoIOAndNibble(unittest.TestCase):
             self.assertEqual(list(d.getdata()), list(r.getdata()))
 
     def test_split_x_sets_tuser_left_raw(self):
-        frames = scenes.make_scene("color_ramp", width=10, height=4, frames=2)
+        frames = scenes.make_scene("color_ramp", width=12, height=4, frames=2)
         beats, _info = bridge.frames_to_beats(frames, split_x=4)
-        self.assertEqual(axis.check_video_stream(beats, 10, 4), [])
+        self.assertEqual(axis.check_video_stream(beats, 12, 4), [])
         for f in range(2):
             for y in range(4):
-                for x in range(10):
-                    b = beats[f * 40 + y * 10 + x]
+                for x in range(12):
+                    b = beats[f * 48 + y * 12 + x]
                     expected_raw = axis.TUSER_LEFT_RAW if x < 4 else 0
                     expected_sof = axis.TUSER_SOF if (y == 0 and x == 0) else 0
                     self.assertEqual(b.tuser, expected_raw | expected_sof)
@@ -271,9 +296,9 @@ class TestBridgeScenesVideoIOAndNibble(unittest.TestCase):
 
             # Single still image
             still_path = os.path.join(png_dir, "frame_0000.png")
-            still_loaded = video_io.load_video(still_path, width=20, height=14, max_frames=10)
+            still_loaded = video_io.load_video(still_path, width=20, height=16, max_frames=10)
             self.assertEqual(len(still_loaded), 1)
-            self.assertEqual(still_loaded[0].size, (20, 14))
+            self.assertEqual(still_loaded[0].size, (20, 16))
 
             # Y4M round trip (C444 and C420)
             for cs in ("C444", "C420"):
@@ -299,58 +324,183 @@ class TestBridgeScenesVideoIOAndNibble(unittest.TestCase):
                 self.assertEqual(sp.size, (16, 36))
                 self.assertEqual(sp.crop((0, 12, 16, 24)).tobytes(), frames[1].tobytes())
 
-            # Unsupported .mp4 hint error
+            # Compressed video without ffmpeg -> clear hint
             fake_mp4 = os.path.join(tmpdir, "clip.mp4")
             with open(fake_mp4, "wb") as fh:
                 fh.write(b"fake")
-            with self.assertRaises(ValueError) as ctx:
-                video_io.load_video(fake_mp4, width=160, height=120, max_frames=24)
+            with mock.patch.object(video_io, "find_ffmpeg", return_value=None):
+                with self.assertRaises(ValueError) as ctx:
+                    video_io.load_video(fake_mp4, width=160, height=120, max_frames=24)
             self.assertIn("ffmpeg", str(ctx.exception))
+
+            # Illegal chip frame size is rejected up front
+            with self.assertRaises(ValueError):
+                video_io.load_video(gif_path, width=18, height=12)
+        finally:
+            shutil.rmtree(tmpdir)
+
+    def test_fit_modes(self):
+        # 16x8 source whose red channel encodes the column index.
+        src = Image.new("RGB", (16, 8))
+        src.putdata([(x * 10, 0, 0) for _y in range(8) for x in range(16)])
+        cropped = video_io._resize_rgb(src, 8, 8, "crop")
+        self.assertEqual(cropped.size, (8, 8))
+        self.assertEqual([cropped.getpixel((x, 0))[0] for x in range(8)], [x * 10 for x in range(4, 12)])
+
+        padded = video_io._resize_rgb(src, 8, 8, "pad")
+        self.assertEqual(padded.size, (8, 8))
+        for y in (0, 1, 6, 7):
+            self.assertEqual([padded.getpixel((x, y)) for x in range(8)], [(0, 0, 0)] * 8)
+        self.assertNotEqual(padded.getpixel((7, 4)), (0, 0, 0))
+
+        stretched = video_io._resize_rgb(src, 8, 8, "stretch")
+        self.assertEqual(stretched.size, (8, 8))
+        with self.assertRaises(ValueError):
+            video_io._resize_rgb(src, 8, 8, "zoom")
+
+    def test_ffmpeg_backend_with_fake_tools(self):
+        tmpdir = tempfile.mkdtemp(prefix="tinyisp_fakeff_")
+        try:
+            py = sys.executable
+            fake_probe = os.path.join(tmpdir, "fake_ffprobe")
+            fake_ffmpeg = os.path.join(tmpdir, "fake_ffmpeg")
+            with open(fake_probe, "w") as fh:
+                fh.write("#!{}\nprint('8x4')\n".format(py))
+            with open(fake_ffmpeg, "w") as fh:
+                fh.write(
+                    "#!{}\n"
+                    "import sys\n"
+                    "args = sys.argv[1:]\n"
+                    "n = int(args[args.index('-frames:v') + 1]) if '-frames:v' in args else 5\n"
+                    "assert args[-1] == '-' and 'rgb24' in args and '-noautorotate' in args\n"
+                    "out = sys.stdout.buffer\n"
+                    "for f in range(min(n, 5)):\n"
+                    "    out.write(bytes(((f * 40 + i) % 256) for i in range(8 * 4 * 3)))\n"
+                    "out.flush()\n".format(py)
+                )
+            for p in (fake_probe, fake_ffmpeg):
+                os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR)
+            clip = os.path.join(tmpdir, "clip.mp4")
+            with open(clip, "wb") as fh:
+                fh.write(b"not really mp4")
+
+            env = {"TINYISP_FFMPEG": fake_ffmpeg, "TINYISP_FFPROBE": fake_probe}
+            with mock.patch.dict(os.environ, env):
+                frames = video_io.load_video(clip, width=8, height=4, max_frames=3)
+                self.assertEqual(len(frames), 3)
+                for f, frame in enumerate(frames):
+                    self.assertEqual(frame.size, (8, 4))
+                    self.assertEqual(frame.tobytes(), bytes(((f * 40 + i) % 256) for i in range(96)))
+                all_frames = video_io.load_video(clip, width=8, height=4, max_frames=None)
+                self.assertEqual(len(all_frames), 5)
+
+            with mock.patch.dict(os.environ, {"TINYISP_FFMPEG": os.path.join(tmpdir, "missing")}):
+                with self.assertRaises(ValueError):
+                    video_io.load_video(clip, width=8, height=4)
+        finally:
+            shutil.rmtree(tmpdir)
+
+    @unittest.skipUnless(video_io.find_ffmpeg() and video_io.find_ffprobe(video_io.find_ffmpeg()),
+                         "real ffmpeg/ffprobe not installed")
+    def test_ffmpeg_backend_real_mp4(self):
+        import subprocess
+        tmpdir = tempfile.mkdtemp(prefix="tinyisp_realff_")
+        try:
+            clip = os.path.join(tmpdir, "testsrc.mp4")
+            subprocess.check_call([
+                video_io.find_ffmpeg(), "-v", "error", "-y", "-f", "lavfi",
+                "-i", "testsrc=size=96x54:rate=12", "-frames:v", "6",
+                "-c:v", "mpeg4", "-q:v", "2", clip,
+            ])
+            frames = video_io.load_video(clip, width=32, height=24, max_frames=4)
+            self.assertEqual(len(frames), 4)
+            self.assertTrue(all(f.size == (32, 24) for f in frames))
+            beats, info = bridge.frames_to_beats(frames)
+            self.assertEqual(axis.check_video_stream(beats, 32, 24), [])
         finally:
             shutil.rmtree(tmpdir)
 
     def test_nibble_round_trip(self):
         tmpdir = tempfile.mkdtemp(prefix="tinyisp_nib_")
         try:
-            frames = scenes.make_scene("color_ramp", width=8, height=4, frames=2)
-            beats, _info = bridge.frames_to_beats(frames)
-            # Clear LEFT_RAW since nibble wire carries only pixel data + href/vsync
+            W, H = 8, 4
+            frames = scenes.make_scene("color_ramp", width=W, height=H, frames=2)
+            beats, _info = bridge.frames_to_beats(frames, split_x=4)
+            # The pins carry no LEFT_RAW marker: decoded beats only keep SOF/EOL.
             clean_beats = [axis.Beat(b.tdata, b.tuser & axis.TUSER_SOF, b.tlast) for b in beats]
 
-            for lsb_first in (False, True):
-                nibs = nibble.beats_to_nibbles(
-                    clean_beats, 8, 4, fmt="RGB565", nibble_lsb_first=lsb_first
-                )
-                self.assertEqual(len(nibs), len(clean_beats) * 4)
-                # vsync pulse strictly on first nibble of each frame
-                vsync_indices = [i for i, (_n, _h, v) in enumerate(nibs) if v == 1]
-                self.assertEqual(vsync_indices, [0, 8 * 4 * 4])
-                back = nibble.nibbles_to_beats(
-                    nibs, 8, 4, fmt="RGB565", nibble_lsb_first=lsb_first
-                )
-                self.assertEqual(back, clean_beats)
+            # Default DVP timing, exact structure check (no random gaps).
+            t = nibble.DEFAULT_TIMING
+            nibs = nibble.beats_to_nibbles(beats, W, H, fmt="RGB565")
+            per_frame = t.vsync_width + t.v_back + H * (W * 4 + t.h_blank)
+            self.assertEqual(len(nibs), 2 * per_frame)
+            vs = [i for i, (_n, _h, v) in enumerate(nibs) if v == 1]
+            self.assertEqual(vs, [0, 1, per_frame, per_frame + 1])
+            self.assertFalse(any(h and v for (_n, h, v) in nibs), "href during vsync")
+            first_data = t.vsync_width + t.v_back
+            self.assertEqual(nibs[first_data - 1][1], 0)
+            self.assertEqual(nibs[first_data][1], 1)
+            p0 = clean_beats[0].tdata
+            self.assertEqual([n for (n, _h, _v) in nibs[first_data:first_data + 4]],
+                             [(p0 >> 12) & 0xF, (p0 >> 8) & 0xF, (p0 >> 4) & 0xF, p0 & 0xF])
+            # Horizontal blanking after the first line
+            line_end = first_data + W * 4
+            self.assertEqual([h for (_n, h, _v) in nibs[line_end:line_end + t.h_blank]], [0] * t.h_blank)
 
-                # Text trace write/read
-                npath = os.path.join(tmpdir, "rgb_{}.nib".format(int(lsb_first)))
-                nibble.write_nibble_trace(npath, nibs)
-                self.assertEqual(nibble.read_nibble_trace(npath), nibs)
-
-            # Gray8 round trip (using pure gray input)
-            gray_beats = [
-                axis.Beat(rgb565.gray8_to565((i * 17) & 0xFF), 1 if i % 4 == 0 else 0, 1 if i % 2 == 1 else 0)
-                for i in range(8)
-            ]
+            # Round trips: nibble order, polarities, random stall gaps, file I/O.
             for lsb_first in (False, True):
-                gnibs = nibble.beats_to_nibbles(
-                    gray_beats, 2, 2, fmt="GRAY8", nibble_lsb_first=lsb_first
+                for href_pol, vsync_pol in ((0, 0), (1, 1), (0, 1)):
+                    timing = nibble.PinTiming(gap_prob=0.3, seed=5, href_pol=href_pol, vsync_pol=vsync_pol)
+                    n2 = nibble.beats_to_nibbles(beats, W, H, nibble_lsb_first=lsb_first, timing=timing)
+                    self.assertGreater(len(n2), len(nibs))  # gaps were inserted
+                    back = nibble.nibbles_to_beats(
+                        n2, W, H, nibble_lsb_first=lsb_first, href_pol=href_pol, vsync_pol=vsync_pol
+                    )
+                    self.assertEqual(back, clean_beats)
+                    npath = os.path.join(tmpdir, "rgb_{}_{}{}.nib".format(int(lsb_first), href_pol, vsync_pol))
+                    nibble.write_nibble_trace(npath, n2)
+                    self.assertEqual(nibble.read_nibble_trace(npath), n2)
+
+            # frames_to_nibbles (RGB565) matches beats_to_nibbles
+            self.assertEqual(nibble.frames_to_nibbles(frames), nibs)
+
+            # GRAY8: Y from original RGB888 via BT.601; chip maps Y -> gray8_to565(Y)
+            expected_gray = nibble.frames_to_gray8_beats(frames)
+            for lsb_first in (False, True):
+                gn = nibble.frames_to_nibbles(
+                    frames, fmt="GRAY8", nibble_lsb_first=lsb_first,
+                    timing=nibble.PinTiming(gap_prob=0.2, seed=9),
                 )
-                self.assertEqual(len(gnibs), len(gray_beats) * 2)
-                gback = nibble.nibbles_to_beats(
-                    gnibs, 2, 2, fmt="GRAY8", nibble_lsb_first=lsb_first
+                self.assertEqual(sum(1 for (_n, h, _v) in gn if h), W * H * 2 * 2)
+                self.assertEqual(
+                    nibble.nibbles_to_beats(gn, W, H, fmt="GRAY8", nibble_lsb_first=lsb_first),
+                    expected_gray,
                 )
-                self.assertEqual(gback, gray_beats)
+            r, g, b = frames[0].getpixel((0, 0))
+            self.assertEqual(expected_gray[0].tdata,
+                             rgb565.gray8_to565((77 * r + 150 * g + 29 * b) >> 8))
         finally:
             shutil.rmtree(tmpdir)
+
+    def test_nibble_decoder_protocol_errors(self):
+        W, H = 4, 4
+        frames = scenes.make_scene("color_ramp", width=W, height=H, frames=1)
+        nibs = nibble.frames_to_nibbles(frames)
+        # Data before the first vsync
+        with self.assertRaises(ValueError):
+            nibble.nibbles_to_beats([(0xA, 1, 0)] + nibs, W, H)
+        # href active during vsync
+        bad = list(nibs)
+        bad[0] = (0x5, 1, 1)
+        with self.assertRaises(ValueError):
+            nibble.nibbles_to_beats(bad, W, H)
+        # Truncated frame (last nibble missing)
+        last_data = max(i for i, (_n, h, _v) in enumerate(nibs) if h)
+        with self.assertRaises(ValueError):
+            nibble.nibbles_to_beats(nibs[:last_data], W, H)
+        # Next vsync arrives before the frame is complete
+        with self.assertRaises(ValueError):
+            nibble.nibbles_to_beats(nibs[:last_data] + nibs, W, H)
 
     def test_cli_end_to_end(self):
         tmpdir = tempfile.mkdtemp(prefix="tinyisp_cli_")
@@ -361,6 +511,7 @@ class TestBridgeScenesVideoIOAndNibble(unittest.TestCase):
             vcd_path = os.path.join(tmpdir, "s.vcd")
             gif_path = os.path.join(tmpdir, "s.gif")
             sprite_path = os.path.join(tmpdir, "sprite.png")
+            nib_path = os.path.join(tmpdir, "s.nib")
 
             rc = cli.main([
                 "encode",
@@ -375,8 +526,22 @@ class TestBridgeScenesVideoIOAndNibble(unittest.TestCase):
                 "--vcd-max-beats", "32",
                 "--vcd-stall-prob", "0.25",
                 "--annotate",
+                "--nibble", nib_path,
+                "--nibble-gap-prob", "0.1",
             ])
             self.assertEqual(rc, 0)
+            enc_beats, _ = axis.read_trace(trace_path)
+            pins = nibble.read_nibble_trace(nib_path)
+            self.assertEqual(
+                nibble.nibbles_to_beats(pins, 16, 12),
+                [axis.Beat(b.tdata, b.tuser & axis.TUSER_SOF, b.tlast) for b in enc_beats],
+            )
+            # Illegal frame size -> error exit code, no traceback
+            self.assertEqual(
+                cli.main(["encode", "--scene", "night_street", "--out", trace_path,
+                          "--width", "18", "--height", "12", "--frames", "1"]),
+                2,
+            )
             self.assertEqual(cli.main(["check", "--in", trace_path]), 0)
             self.assertEqual(
                 cli.main(["decode", "--in", trace_path, "--out", gif_path, "--sprite", sprite_path]),

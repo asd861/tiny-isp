@@ -10,8 +10,35 @@ StreamInfo = collections.namedtuple("StreamInfo", "width height frames fmt")
 TUSER_SOF = 1
 TUSER_LEFT_RAW = 2
 
+# Chip frame-geometry limits: FRAME_W_DIV4 / FRAME_H_DIV4 registers hold size / 4 (1..255).
+FRAME_DIM_STEP = 4
+FRAME_DIM_MIN = 4
+FRAME_DIM_MAX = 1020
+
+# Nominal chip clock (info.yaml clock_hz) used for cycle-level VCD output.
+CLOCK_HZ = 24000000
+_VCD_HALF_PERIOD_PS = 20833  # 41.666 ns period ~= 24 MHz at 1 ps timescale
+
 _TRACE_MAGIC = "# tiny-isp AXI4-Stream Video trace v1"
 _MAX_CHECK_ERRORS = 50
+
+
+def check_frame_size(width, height):
+    """Raise ValueError unless width/height are legal chip frame dimensions.
+
+    The chip stores the frame size in FRAME_W_DIV4 / FRAME_H_DIV4 (size / 4), so both
+    dimensions must be multiples of 4 in the range 4..1020.
+    """
+    for name, val in (("width", width), ("height", height)):
+        if not isinstance(val, int):
+            raise ValueError("frame {} must be an int, got {!r}".format(name, val))
+        if val < FRAME_DIM_MIN or val > FRAME_DIM_MAX or val % FRAME_DIM_STEP != 0:
+            raise ValueError(
+                "frame {} {} is not supported by the chip: must be a multiple of {} "
+                "in {}..{} (FRAME_W_DIV4 / FRAME_H_DIV4 hold size/4)".format(
+                    name, val, FRAME_DIM_STEP, FRAME_DIM_MIN, FRAME_DIM_MAX
+                )
+            )
 
 
 def _ensure_parent_dir(path):
@@ -211,12 +238,12 @@ def write_vcd(path, beats, max_beats=None, stall_prob=0.0, seed=1):
     _ensure_parent_dir(path)
     seq = beats if max_beats is None else beats[:max_beats]
     rng = random.Random(seed)
-    half_period = 20  # 40 ns period (25 MHz) at 1ns timescale
+    half_period = _VCD_HALF_PERIOD_PS  # ~24 MHz (CLOCK_HZ) at 1 ps timescale
 
     header = [
         "$date today $end",
         "$version tiny-isp axis.py v1 $end",
-        "$timescale 1ns $end",
+        "$timescale 1ps $end",
         "$scope module axis_tb $end",
         "$var wire 1 ! aclk $end",
         "$var wire 1 \" aresetn $end",
