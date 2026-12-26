@@ -38,6 +38,17 @@ src/software/
     └── opu_test_pat/           # [Spec Draft]  Color-bar bring-up test pattern (stub)
 ```
 
+## Python Environment
+
+Needs **Python 3.6+** and **Pillow**. Both interpreters on the NCSU server work:
+
+| Interpreter | How it gets Pillow |
+| :--- | :--- |
+| conda `(base)` `python3` 3.8 (`/mnt/designkits/sky130/tools/miniconda`) | Pillow 10.4 installed in your user site (`~/.local/lib/python3.8`) with `python3 -m pip install --user 'Pillow>=9,<11'` |
+| system `/usr/bin/python3` 3.6.8 | Pillow 5.1.1 preinstalled |
+
+On another machine: `python3 -m pip install --user Pillow`. `./run_tests.sh` automatically picks a Python that has Pillow (or set `PYTHON=/path/to/python3`).
+
 ## Quickstart (3 commands)
 
 ```bash
