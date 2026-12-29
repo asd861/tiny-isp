@@ -28,7 +28,7 @@ cfg_sio| START |  0  | ADDR[5:0]  |  WDATA[7:0]   |  STOP  |
        +-------+-----+------------+---------------+--------+
 Dir:   | <---------------- Host Drives ------------------> |
 ```
-- 仅当第 16 拍采样到 `STOP == 1` 时，`cru_cfg_if` 才翻转 `wr_req_tog` 经 `cru_cdc_bridge` 提交写入 `cru_csr_bank`（若 `STOP == 0` 则丢弃本次误码写操作）。
+- 仅当第 16 拍采样到 `STOP == 1` 时，`cru_cfg_if` 才翻转 `wr_req_tog` 经 `cru_cdc_bridge` 提交写入 `reglist`（若 `STOP == 0` 则丢弃本次误码写操作）。
 
 #### 读事务（Read — 共 19 个 `cfg_sck` 周期）
 ```text
@@ -53,7 +53,7 @@ uio_oe5:            0                0      0*         1          0
 - **常开只读 3A 缓存（地址 `0x11`–`0x17`）**：每帧结束时 `opu_frame_done` 启动 `spu_3a_stats` 的帧尾除法，结果算完后由 `spu_3a_stats` 发出 **`stats_done`** 脉冲（`opu_frame_done` 之后 ≤ 64 个 `clk_opp` 周期），`CRU` 仅在该脉冲有效时采样锁存；`PMU` 必须等到 `stats_done` 之后才能关断 `PD_ISP`。即使随后 `SPU`/`OPU` 断电回睡，主机依然可以随时读回上一帧完整统计值。
 - **只能在 `SLEEP` 下修改的配置**：`ov_mode`、`fmt_gray8`、`opu_test_pat`、`CAM_IF_CFG`（`0x02`）、`FRAME_W_DIV4`（`0x04`）、`FRAME_H_DIV4`（`0x05`）为即时生效且无 Shadow，帧中改写会破坏当前帧。主机应先置 `force_sleep = 1`，确认 `PMU_STATUS.cur_state = SLEEP` 后再改。硬件不做拦截。
 - **上电启动流程**：复位后 `force_sleep = 1`，芯片停在 `SLEEP`；主机写好配置后再写 `force_sleep = 0` 启动。
-- **内部总线**：`cru_cdc_bridge` 在片内 `clk_opp` 域通过极简 **APB-Lite** 寄存器总线访问 `cru_csr_bank`。
+- **内部总线**：`cru_cdc_bridge` 在片内 `clk_opp` 域通过极简 **APB-Lite** 寄存器总线访问 `reglist`。
 
 ---
 

@@ -8,7 +8,7 @@
 
 ## 1. 功能定位与工作模式
 
-**`tiny-isp`** 是一款超低功耗常开多电源域 **Mini-ISP 实时视频流协处理器**（0 硬件乘法器、0 行缓存 SRAM、`II=1` 实时吞吐；顶层模块 `tt_um_asd861_tiny_isp`，修订后实估 **~785–895 FF**、**~40,000–48,000 µm²** 活跃标准单元面积，`3×2` 利用率 **~42%–50%**，充裕容纳方案 A 物理电源门控），支持两大纯视频流输入/输出模式：
+**`tiny-isp`** 是一款超低功耗常开多电源域 **Mini-ISP 实时视频流协处理器**（0 硬件乘法器、0 行缓存 SRAM、`II=1` 实时吞吐；顶层模块 `tt_um_asd861_tiny_isp`，修订后实估 **~865–970 FF**、**~44,000–52,000 µm²** 活跃标准单元面积，`3×2` 利用率 **~47%–55%**，充裕容纳方案 A 物理电源门控），支持两大纯视频流输入/输出模式：
 
 1. **OV 摄像头模式（`ov_mode = 1`）**：接收外部 4-bit DVP 摄像头视频流（原生 4-bit HM01B0 或经拆包的 OV7670），经 `OTU` 解包与 48-bit 四象限运动守门后，送入 `SPU → OPU` 完成全套实时 ISP 算法处理并输出 4-bit 处理后视频流（静止巡检时保持后端断电，运动命中或强制流模式时唤醒处理）。
 2. **直接视频流模式（`ov_mode = 0`）**：外部主机直接喂入 4-bit 同步视频流，绕过 `OTU`（`OTU` 所在域物理断电零功耗），经 `SPU → OPU` 实时 ISP 处理后直接输出 4-bit 视频流，支持硬件左右分屏原图/精修实时对比。
@@ -37,7 +37,7 @@
 | **`OTU`** | OV 摄像头转换视频流模块：接收外部 4-bit DVP 摄像头信号，2-FF 过采样 `cam_pclk` 解包为内部统一 16-bit AXI4-Stream 视频流；同时执行 4 象限 48-bit 亮度签名运动检测，静止时不唤醒后端处理 | `otu_dvp_rx`<br>`otu_motion_guard` |
 | **`SPU`** | 视频流处理模块：接收 `OTU` 或直接视频流输入，执行全套 0 乘法器、0 行缓存、`II=1` 实时 Mini-ISP 处理（BLC/DPC、AWB/AE 增益、分段 Gamma/夜视、1×3 锐化与特效、硬件左右分屏对比）及旁挂 3A 统计与 Auto-AE 闭环 | `spu_in_unpack`<br>`spu_blc_dpc`<br>`spu_wb_gain`<br>`spu_3a_stats`<br>`spu_gamma_tone`<br>`spu_sharpen_fx` |
 | **`OPU`** | 输出处理模块：将 `SPU` 处理后的内部视频流按 1:1 对称速率打包为外部 4-bit 实时视频流（RGB565 4 拍 / Gray8 2 拍），输出打拍同步信号（`pix_out[3:0]`, `out_valid`, `out_sof`）与 `uio_oe` 控制，帧尾产生 `opu_frame_done`；附带硬件测试彩条自检模式便于回片点亮 | `opu_stream_pack`<br>`opu_sync_ctrl`<br>`opu_test_pat` |
-| **`CRU`** | 控制及寄存器模块：提供外部异步 2 线配置接口与 CDC 跨时钟桥，维护内部 APB-Lite CSR 寄存器组（含 `frame_start` 帧同步 Shadow 寄存器与常开 3A 只读回传缓存），并根据模式路由外部像素输入至 `OTU` 或直通 `SPU` | `cru_cfg_if`<br>`cru_cdc_bridge`<br>`cru_csr_bank`<br>`cru_in_mux` |
+| **`CRU`** | 控制及寄存器模块：提供外部异步 2 线配置接口与 CDC 跨时钟桥，维护内部 APB-Lite CSR 寄存器组（含 `frame_start` 帧同步 Shadow 寄存器与常开 3A 只读回传缓存），并根据模式路由外部像素输入至 `OTU` 或直通 `SPU` | `cru_cfg_if`<br>`cru_cdc_bridge`<br>`reglist`<br>`cru_in_mux` |
 | **`PMU`** | 能源管理模块：统筹系统状态机（休眠 / 巡检 / 抓拍 / 直接视频流）、DVFS 握手与低电保护、统一 `clk_opp` 脉冲分频与时钟门控、`cam_xclk` 输出、软复位释放及 LP-DFT 旁路钳位 | `pmu_fsm_dvfs`<br>`pmu_clk_gen`<br>`pmu_dft_clamp` |
 
 ![tiny-isp 顶层互连框图](./top-specs/tiny_isp_top_interconnect.svg)

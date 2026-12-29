@@ -4,7 +4,7 @@
 
 > **工艺与流片平台**：SkyWater SKY130 (`sky130A`) · Tiny Tapeout `TTSKY27a`（**纯数字 `3×2` Tiles**，`508.76 × 225.76 µm = 114,858 µm²`，[tt_block_3x2_pg.def](pnr/templates/tt_block_3x2_pg.def)，可无缝扩展至 `4×2` / `6×2` / `8×2`）  
 > **物理实现与交付链路**：官方纯数字模板 `TinyTapeout/ttsky-verilog-template` + **商业 EDA（Cadence Genus / Innovus / Modus / Conformal LP / Voltus / JasperGold）** 后端硬核化 + **`TinyTapeout/tt-gds-action/custom_gds@ttsky27a`**（跳过 OpenROAD/LibreLane，直出 `gds/` + `lef/` + `gl/` 过官方 `precheck@ttsky27a`）  
-> **核心定位**：纯视频流输入/输出超低功耗 Mini-ISP 硬件协处理器（OV 摄像头模式 + 直接视频流模式，0 硬件乘法器，0 行缓存 SRAM，3 电源域低功耗设计；修订后实估 ~785–895 FF、~40,000–48,000 µm² 标准单元面积，`3×2` 利用率 ~42%–50%，充裕支撑方案 A 真物理电源门控）
+> **核心定位**：纯视频流输入/输出超低功耗 Mini-ISP 硬件协处理器（OV 摄像头模式 + 直接视频流模式，0 硬件乘法器，0 行缓存 SRAM，3 电源域低功耗设计；修订后实估 ~865–970 FF、~44,000–52,000 µm² 标准单元面积，`3×2` 利用率 ~47%–55%，充裕支撑方案 A 真物理电源门控）
 
 ---
 

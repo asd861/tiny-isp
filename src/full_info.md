@@ -21,7 +21,7 @@
 | **流片平台与班次** | **Tiny Tapeout `TTSKY27a`**（官方预计截稿 **2027-05**，团队内部提前缓冲截稿红线 **`2027-04-20`**，预计发货 **2027-11**） |
 | **仓库模板与 CI 交付** | **官方纯数字 `TinyTapeout/ttsky-verilog-template`** + **商业 EDA（Cadence Genus/Innovus/Modus/Conformal LP/Voltus/JasperGold）** + **`TinyTapeout/tt-gds-action/custom_gds@ttsky27a`**（完全绕过 OpenROAD/LibreLane，交付 `gds/` + `lef/` + `gl/`） |
 | **物理尺寸与槽位** | **纯数字 `3×2` Tiles**（[tt_block_3x2_pg.def](../pnr/templates/tt_block_3x2_pg.def)），精确尺寸 **`508.76 × 225.76 µm`**（面积 **`114,858 µm²`** ≈ `0.1149 mm²`，43 个标准数字 `met4` 信号引脚 + `VPWR`/`VGND` 电源轨；纯数字通道支持无缝扩展至 **`4×2` / `6×2` / `8×2`**，仓库同时备有 `tt_block_2x2_pg.def` 与 `tt_block_4x2_pg.def`） |
-| **硅面积精算（修订）** | 扣除边界与 3 电源域 Halo/N-well 间距/Tap/Power-Switch 后可用标准单元区约 **`~95,000 µm²`**；计入全扫描 DFF、Shadow CSR、3A 累加器、Isolation/Keep-Alive 与 CTS 后，5 大模块实估 **~785–895 FF**、活跃标准单元面积 **`~40,000–48,000 µm²`**（约 `~10,600–12,800` 真 SKY130 NAND2-GE），`3×2` 利用率 **`~42%–50%`**，禁 `met5` 下充裕支撑**方案 A 物理电源门控** |
+| **硅面积精算（修订）** | 扣除边界与 3 电源域 Halo/N-well 间距/Tap/Power-Switch 后可用标准单元区约 **`~95,000 µm²`**；计入全扫描 DFF、Shadow CSR、3A 累加器、Isolation/Keep-Alive 与 CTS 后，5 大模块实估 **~865–970 FF**、活跃标准单元面积 **`~44,000–52,000 µm²`**（约 `~11,800–13,900` 真 SKY130 NAND2-GE），`3×2` 利用率 **`~47%–55%`**，禁 `met5` 下充裕支撑**方案 A 物理电源门控** |
 
 ### 1.1 两大核心工作模式（纯视频流双向架构）
 本芯片聚焦“**视频流输入 → 实时硬件 Mini-ISP 算法处理 → 视频流输出**”，分为两大核心工作模式：
@@ -59,7 +59,7 @@
 | **`OTU`** | OV 摄像头转换视频流模块：接收外部 4-bit DVP 摄像头信号，2-FF 过采样 `cam_pclk` 解包为内部统一 16-bit AXI4-Stream 视频流；同时执行 4 象限 48-bit 亮度签名运动检测，静止时不唤醒后端处理 | `otu_dvp_rx`<br>`otu_motion_guard` |
 | **`SPU`** | 视频流处理模块：接收 `OTU` 或直接视频流输入，执行全套 0 乘法器、0 行缓存、`II=1` 实时 Mini-ISP 处理（BLC/DPC、AWB/AE 增益、分段 Gamma/夜视、1×3 锐化与特效、硬件左右分屏对比）及旁挂 3A 统计与 Auto-AE 闭环 | `spu_in_unpack`<br>`spu_blc_dpc`<br>`spu_wb_gain`<br>`spu_3a_stats`<br>`spu_gamma_tone`<br>`spu_sharpen_fx` |
 | **`OPU`** | 输出处理模块：将 `SPU` 处理后的内部视频流按 1:1 对称速率打包为外部 4-bit 实时视频流（RGB565 4 拍 / Gray8 2 拍），输出打拍同步信号（`pix_out[3:0]`, `out_valid`, `out_sof`）与 `uio_oe` 控制，帧尾产生 `opu_frame_done`；附带硬件测试彩条自检模式便于回片点亮 | `opu_stream_pack`<br>`opu_sync_ctrl`<br>`opu_test_pat` |
-| **`CRU`** | 控制及寄存器模块：提供外部异步 2 线配置接口与 CDC 跨时钟桥，维护内部 APB-Lite CSR 寄存器组（含 `frame_start` 帧同步 Shadow 寄存器与常开 3A 只读回传缓存），并根据模式路由外部像素输入至 `OTU` 或直通 `SPU` | `cru_cfg_if`<br>`cru_cdc_bridge`<br>`cru_csr_bank`<br>`cru_in_mux` |
+| **`CRU`** | 控制及寄存器模块：提供外部异步 2 线配置接口与 CDC 跨时钟桥，维护内部 APB-Lite CSR 寄存器组（含 `frame_start` 帧同步 Shadow 寄存器与常开 3A 只读回传缓存），并根据模式路由外部像素输入至 `OTU` 或直通 `SPU` | `cru_cfg_if`<br>`cru_cdc_bridge`<br>`reglist`<br>`cru_in_mux` |
 | **`PMU`** | 能源管理模块：统筹系统状态机（休眠 / 巡检 / 抓拍 / 直接视频流）、DVFS 握手与低电保护、统一 `clk_opp` 脉冲分频与时钟门控、`cam_xclk` 输出、软复位释放及 LP-DFT 旁路钳位 | `pmu_fsm_dvfs`<br>`pmu_clk_gen`<br>`pmu_dft_clamp` |
 
 ### 2.2 顶层互连框图（控制面与数据面分离）
@@ -69,16 +69,16 @@
 
 ### 2.3 修订后真实硅面积与触发器预算（SKY130 纯数字 `3×2` Tile 精算）
 > 按 SKY130 实测标准单元尺寸精算：`nand2_1 = 3.754 µm²`（1 GE）、`sdfxtp_1`（无复位扫描 DFF，用于数据移位/流水）`= 27.53 µm²`、`sdfrtp_1`（带异步复位扫描 DFF，用于 FSM/CSR）`= 32.53 µm²`，并充分计入 `0x00`–`0x1F` 完整 CSR + Shadow 双缓冲、3A 统计累加器、2-FF CDC/RDC 同步器、跨界 Isolation/Keep-Alive 单元与 CTS 时钟树开销。  
-> `3×2` Die 面积 **`508.76 × 225.76 µm = 114,858 µm²`**，扣除边界 Halo 及 3 电源域（`PD_AON` / `PD_CAM_RX` / `PD_ISP`）独立 N-well 间距、Tap 与方案 A Header Power-Switch 开销后，可用标准单元行面积约 **`~95,000 µm²`**（对比：`2×2` 可用约 ~58,000 µm²，利用率将飙升至 ~69%–83%，在禁 `met5` + 3 电源域下过于拥挤；升级 `3×2` 后回落至 **~42%–50%** 健康区间，且纯数字模板可随时无缝扩至 `4×2` / `6×2` / `8×2`）。
+> `3×2` Die 面积 **`508.76 × 225.76 µm = 114,858 µm²`**，扣除边界 Halo 及 3 电源域（`PD_AON` / `PD_CAM_RX` / `PD_ISP`）独立 N-well 间距、Tap 与方案 A Header Power-Switch 开销后，可用标准单元行面积约 **`~95,000 µm²`**（对比：`2×2` 可用约 ~58,000 µm²，利用率将飙升至 ~76%–90%，在禁 `met5` + 3 电源域下过于拥挤；升级 `3×2` 后回落至 **~47%–55%** 健康区间，且纯数字模板可随时无缝扩至 `4×2` / `6×2` / `8×2`）。
 
 | 大模块 | 修订预估 FF 数量 | 修订预估活跃标准单元面积（含组合/扫描/低功耗开销） | 备注与物理收敛要点 |
 | :--- | :---: | :---: | :--- |
 | **`PMU`** | ~75–85 FF | ~4,200–5,000 µm² | 4 状态 FSM、巡检唤醒定时器、3-bit 分频器、RDC 同步、电源开关/ISO 时序控制器与 DFT 旁路（`PD_AON` `hdll`） |
-| **`CRU`** | ~175–205 FF | ~9,200–11,000 µm² | 2 线异步配置接口、CDC 4-Phase 握手桥、`0x00`–`0x1F` CSR 组、`0x06`–`0x0D` Shadow 双缓冲、常开 3A 只读缓存与输入路由（`PD_AON` `hdll`） |
+| **`CRU`** | ~255–280 FF | ~13,400–15,000 µm² | 2 线异步配置接口、CDC 4-Phase 握手桥、`0x00`–`0x1F` CSR 组、`0x06`–`0x0D` Shadow 双缓冲、常开 3A 只读缓存与输入路由（`PD_AON` `hdll`）；其中 `reglist` 按位数统计为 208 FF |
 | **`OTU`** | ~165–185 FF | ~8,000–9,500 µm² | `otu_dvp_rx` 2-FF 过采样与解包 + 4×12-bit 四象限现值/前值亮度签名寄存器与差分比较器（`PD_CAM_RX`） |
 | **`SPU`** | ~325–365 FF | ~16,400–19,500 µm² | Stage 0–4 全流水（1×3 窗 2 像素移位寄存器 + Q2.2 增益 + 4 段 Gamma + 1×3 锐化/特效）+ `spu_3a_stats` 累加器与 Auto-AE 闭环（`PD_ISP`） |
 | **`OPU`** | ~45–55 FF | ~2,200–3,000 µm² | 1:1 对称 4-bit 打包、打拍同步与 `uio_oe` 隔离控制 + 硬件彩条自检发生器（`PD_ISP`） |
-| **全芯片合计** | **~785–895 FF** | **~40,000–48,000 µm²**（~10,600–12,800 真 NAND2-GE） | **`3×2` 利用率约 `~42%–50%`**（`40k–48k / 95k`），禁 `met5` + 3 电源域 + **方案 A 物理电源门控** + 全扫描链下布线与 IR-Drop 裕量充裕 |
+| **全芯片合计** | **~865–970 FF** | **~44,000–52,000 µm²**（~11,800–13,900 真 NAND2-GE） | **`3×2` 利用率约 `~47%–55%`**（`44k–52k / 95k`），禁 `met5` + 3 电源域 + **方案 A 物理电源门控** + 全扫描链下布线与 IR-Drop 裕量充裕 |
 
 ---
 

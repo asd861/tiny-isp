@@ -18,7 +18,7 @@
 <text x="457.5" y="190" text-anchor="middle" font-family="Noto Sans CJK SC, DejaVu Sans, sans-serif" font-size="13" font-weight="600" fill="#3B82F6">控制及寄存器模块</text>
 <line x1="278" y1="202" x2="637" y2="202" stroke="#3B82F6" stroke-opacity="0.25" stroke-width="1"/>
 <text x="457.5" y="226" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11.5" fill="#475569">cru_cfg_if · cru_cdc_bridge</text>
-<text x="457.5" y="248" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11.5" fill="#475569">cru_csr_bank (Shadow/3A) · cru_in_mux</text>
+<text x="457.5" y="248" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11.5" fill="#475569">reglist (Shadow/3A) · cru_in_mux</text>
 <rect x="725" y="134" width="375" height="132" rx="10" ry="10" fill="#F1F5F9" stroke="#64748B" stroke-width="1.8"/>
 <text x="912.5" y="168" text-anchor="middle" font-family="Noto Sans CJK SC, DejaVu Sans, sans-serif" font-size="18" font-weight="700" fill="#0F172A">PMU</text>
 <text x="912.5" y="190" text-anchor="middle" font-family="Noto Sans CJK SC, DejaVu Sans, sans-serif" font-size="13" font-weight="600" fill="#64748B">能源管理模块</text>
