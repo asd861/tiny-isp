@@ -17,7 +17,7 @@ You can also include images in this folder and reference them in the markdown. E
 ### Architecture (5 Top-Level Modules & 3 Power Domains)
 
 - **`PMU` (`PD_AON`, HVT)**: 4-state power FSM (`SLEEP`, `OV_WATCH_LP`, `OV_CAPTURE_HP`, `VIDEO_DIRECT_STREAM`), DVFS voltage-ID (`vid[1:0]`) & `vdd_ready`/`cap_energy_ok` handshake, unified `clk_opp` clock gating/division, `cam_xclk` generation, reset sequencing, and LP-DFT clamp/bypass.
-- **`CRU` (`PD_AON`, HVT)**: Glitch-free 2-wire asynchronous configuration interface (`cfg_sck`/`cfg_sio`) with CDC bridge, APB-Lite CSR bank (`0x00`–`0x1F`, `CHIP_ID = 0xA1`), frame-synchronized `sof` shadow registers (`0x06`–`0x0D`), always-on 3A readout cache (`0x11`–`0x17`), and input mux.
+- **`CRU` (`PD_AON`, HVT)**: Glitch-free 2-wire asynchronous configuration interface (`cfg_sck`/`cfg_sio`) with CDC bridge, APB-Lite CSR bank (`0x00`–`0x1F`, `CHIP_ID = 0xA1`; the chip stays in `SLEEP` after reset until the host clears `force_sleep`, `SYS_CTRL[4]`), shadow registers updated at each frame start (`cam_vsync` active edge) (`0x06`–`0x0D`), always-on 3A readout cache (`0x11`–`0x17`), and input mux.
 - **`OTU` (`PD_CAM_RX`, switchable)**: 4-bit DVP receiver (`otu_dvp_rx`) to internal 16-bit RGB565 AXI4-Stream plus 4-quadrant motion guard (`otu_motion_guard`).
 - **`SPU` (`PD_ISP`, switchable)**: Multiplier-free real-time Mini-ISP pipeline — Black Level Correction (BLC), 1x3 horizontal Defective Pixel Correction (DPC), Q2.2 shift-add AWB/AE gain with closed-loop 3A statistics (`spu_3a_stats`), 4-curve piecewise-linear Gamma/Night-Vision tone mapping, and 1x3 horizontal sharpening / FX (sharpen, edge outline, hardware grayscale, night-vision green).
 - **`OPU` (`PD_ISP`, switchable)**: 1:1 symmetric 4-bit video packer (`pix_out[3:0]`, `out_valid`, `out_sof`), `uio_oe` isolation control, and built-in hardware color-bar self-test pattern generator.
@@ -25,11 +25,11 @@ You can also include images in this folder and reference them in the markdown. E
 ## How to test
 
 1. **Clock and Reset**: Provide a nominal 24 MHz clock on `clk`, pull `rst_n` low for at least 5 clock cycles, and tie `vdd_ready` (`ui[6]`) and `cap_energy_ok` (`uio[6]`) high when running on a fixed 1.8 V Tiny Tapeout demo board (keep `test_mode` `ui[7] = 0`).
-2. **Configuration Read/Write**: Communicate over the 2-wire synchronous-header interface on `uio[4]` (`cfg_sck`, with `f_cfg_sck <= f_clk_opp / 8`) and `uio[5]` (`cfg_sio`). Read address `0x1F` (`CHIP_ID`) to confirm `0xA1`.
+2. **Configuration Read/Write**: Communicate over the 2-wire synchronous-header interface on `uio[4]` (`cfg_sck`, with `f_cfg_sck <= f_clk_opp / 8`) and `uio[5]` (`cfg_sio`). Read address `0x1F` (`CHIP_ID`) to confirm `0xA1`. After writing the configuration, clear `force_sleep` (`SYS_CTRL[4] = 0`) to start.
 3. **Self-Test & Direct Video Stream**:
    - Enable `opu_test_pat` (`SYS_CTRL[6] = 1`) to verify the 4-bit video output stream (`uio[3:0]`, `uo[7]` `out_valid`, `uo[6]` `out_sof`) without an external camera.
    - Stream 4-bit RGB565 or Gray8 frames on `ui[3:0]` with `ui[4]` (`cam_href`/`pix_valid`) and `ui[5]` (`cam_vsync`/`frame_sync`) while toggling ISP stages (`ISP_EN`, `0x06`) and hardware split-screen (`split_demo_en`).
-4. **Camera Watch-and-Wake Mode**: Connect a 1.8 V 4-bit DVP camera (such as HM01B0), set `ov_mode = 1`, monitor `uo[0]` (`cam_xclk`) and `uo[3]` (`motion_irq`), and verify automatic wake-up into full ISP streaming when motion exceeds `MOTION_THRESH` (`0x03`).
+4. **Camera Watch-and-Wake Mode**: Connect a 1.8 V 4-bit DVP camera (such as HM01B0), set `ov_mode = 1` and `motion_irq_en = 1` (`0x18[0]`), monitor `uo[0]` (`cam_xclk`) and `uo[3]` (`motion_irq`), and verify automatic wake-up into full ISP streaming when motion exceeds `MOTION_THRESH` (`0x03`).
 
 ## External hardware
 

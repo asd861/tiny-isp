@@ -18,8 +18,8 @@
 
 During low-power camera watch mode (`OV_WATCH_LP`), this block monitors incoming frames while the main ISP (`SPU`/`OPU` in `PD_ISP`) stays powered off. It summarizes each frame into four coarse brightness values (top-left, top-right, bottom-left, bottom-right) and wakes the backend whenever any quadrant changes significantly compared to the previous frame.
 
-- **Function 1 — 48-bit Quadrant Signature:** Accumulates brightness into four 12-bit quadrant buckets using frame geometry from `FRAME_W_DIV4`/`FRAME_H_DIV4`.
-- **Function 2 — Threshold Compare:** At end-of-frame, compares each current quadrant value against the previous frame's value and raises `motion_hit` if any absolute difference is `>= MOTION_THRESH`.
+- **Function 1 — 48-bit Quadrant Signature:** Computes the average brightness of each quadrant as a 12-bit value (8 integer bits, 4 fraction bits) using frame geometry from `FRAME_W_DIV4`/`FRAME_H_DIV4`.
+- **Function 2 — Threshold Compare:** At end-of-frame, compares each current quadrant value against the previous frame's value and raises `motion_hit` if any absolute difference is `>= MOTION_THRESH << 2`. One threshold step is 1/4 of a grey level; the default `0x10` is 4 grey levels. The first frame after power-up only sets the reference and never raises `motion_hit`.
 
 ### 2. Parameters and Interface Signals
 
@@ -37,7 +37,7 @@ During low-power camera watch mode (`OV_WATCH_LP`), this block monitors incoming
 
 ### 4. Output Data Layout
 
-- Single-bit `motion_hit` wake event plus internal 4×12-bit signature register pair (`cur_sig`, `prev_sig`).
+- Single-bit `motion_hit` wake event plus internal 4×12-bit signature register pair (`cur_sig`, `prev_sig`, 8.4 fixed point) and a `prev_valid` flag cleared by reset.
 
 ### 5. Computation Process
 
@@ -45,8 +45,8 @@ During low-power camera watch mode (`OV_WATCH_LP`), this block monitors incoming
 flowchart LR
     IN["OTU AXIS Stream"] --> QSEL["Quadrant Router\n(x < W/2, y < H/2)"]
     QSEL --> ACC["4x 12-bit Luminance\nAccumulators"]
-    ACC --> CMP["Frame-End Compare\nmax |cur[q] - prev[q]|\n>= MOTION_THRESH"]
+    ACC --> CMP["Frame-End Compare\nmax |cur[q] - prev[q]|\n>= MOTION_THRESH << 2"]
     CMP --> HIT["motion_hit -> PMU"]
 ```
 
-- Exact downshift from pixel sum to 12-bit quadrant signature will be finalized alongside RTL area optimization (`~48` pairs of FFs for `cur`/`prev` signatures).
+- The signature scale (8.4 average brightness) and the threshold alignment are fixed; how the pixel sum is reduced to that scale (sampling, shift) will be finalized alongside RTL area optimization (`~48` pairs of FFs for `cur`/`prev` signatures).

@@ -30,7 +30,7 @@ This output stage converts the processed internal 16-bit color pixel stream back
 | `cfg_fmt_gray8`, `cfg_nibble_lsb_first` | input | 1 | Format and nibble-order controls |
 | `pix_out[3:0]` | output | 4 | External 4-bit video data (`uio[3:0]`) |
 | `out_valid`, `out_sof` | output | 1 | Sync strobes (`uo_out[7:6]`) |
-| `opu_frame_done` | output | 1 | End-of-frame pulse to `CRU` (3A latch) and `PMU` |
+| `opu_frame_done` | output | 1 | End-of-frame pulse to `spu_3a_stats` (starts the 3A division) and `PMU` |
 
 ### 3. Input Data Layout
 
@@ -46,5 +46,5 @@ This output stage converts the processed internal 16-bit color pixel stream back
 flowchart LR
     IN["SPU / opu_test_pat\n16-bit AXIS"] --> SER["Nibble Serializer\n(RGB565: 4 clk / Gray8: 2 clk)"]
     SER --> OUT["pix_out[3:0]\nout_valid, out_sof\n(via ISO clamps)"]
-    SER --> FD["opu_frame_done -> CRU/PMU"]
+    SER --> FD["opu_frame_done -> spu_3a_stats/PMU"]
 ```

@@ -28,7 +28,7 @@
 
 1. **模式 1：OV 摄像头模式（`ov_mode = 1`）**
    - 直接接收摄像头 4-bit DVP 视频流，经 `CRU` 输入路由送入 **`OTU`**（`otu_dvp_rx` 用 2-FF 过采样 `cam_pclk` 边沿拼装内部 16-bit AXI4-Stream Video），并由 `otu_motion_guard` 计算 48-bit 四象限亮度签名：
-     - **低功耗巡检（`OV_WATCH_LP`）**：仅开启 `OTU`，画面静止时保持后端 `SPU`/`OPU` 断电；一旦帧间亮度签名变化超过 `MOTION_THRESH`，拉高 `motion_hit` 唤醒后端进入全速处理（或设 `force_stream=1` 强制持续处理输出）。
+     - **低功耗巡检（`OV_WATCH_LP`）**：仅开启 `OTU`，画面静止时保持后端 `SPU`/`OPU` 断电；一旦任一象限帧间亮度签名（12-bit，8.4 定点平均亮度）变化 `≥ MOTION_THRESH << 2`，拉高 `motion_hit` 唤醒后端进入全速处理（或设 `force_stream=1` 强制持续处理输出）。
      - **全速处理输出（`OV_CAPTURE_HP`）**：像素流经 **`OTU → SPU → OPU`** 完成全部 ISP 算法处理后，以 4-bit 同步视频流实时输出。
    - **真摄像头硬件适配**：
      - **HM01B0（零桥接原生直连）**：原生支持 4-bit DVP（上电由底板 RP2350 经 I²C 写 `Reg 0x0121 = 0x02`）、原生 1.8V IOVDD、`MCLK ≥ 3 MHz`，输出 Gray8（2 拍/像素）。
@@ -45,7 +45,7 @@
 | **Stage 0** | `spu_in_unpack` | • 仲裁 `OTU` 16-bit AXI4-Stream 与 `CRU` 4-bit Video-Direct 直通流（RGB565 4 拍拼 1 像素，Gray8 2 拍拼 1 像素）<br>• 维护 `col_cnt / row_cnt`，生成 1-bit `is_left_raw = split_demo_en && (col_cnt < SPLIT_X*2)` | `is_left_raw` 仅 1 FF/级随流透传，左半屏每级透明直通 1 拍，仅用 5 FF 实现 **0 像素错位左右分屏** |
 | **Stage 1** | `spu_blc_dpc` | • **BLC 黑电平校正**：`R' = max(0, R - blc)`, `G' = max(0, G - 2*blc)`, `B' = max(0, B - blc)`<br>• **1×3 水平 DPC 坏点/椒盐去噪**：2 像素移位寄存 `p0, p1` + 输入 `p2`；仅当 `p1` 相对 `p0, p2` 为**同向尖峰**（`(p1 > p0+th && p1 > p2+th)` 或 `(p1+th < p0 && p1+th < p2)`）时替换为 `(p0+p2)>>1` | 行首 (`col==0`) 与行尾 (`eol==1`) 直接输出 `p1`，杜绝跨行黑边伪影；不误伤正常黑白边缘 |
 | **Stage 2** | `spu_wb_gain` | • **三通道白平衡 + 曝光数字增益（Q2.2 移位加）**：4-bit 系数 `g[3:0]` 表示 `g / 4`（`0.00×`–`3.75×`，步进 `0.25×`，默认 `4'd4 = 1.00×`）：<br>`out = (g[3]? x<<1:0) + (g[2]? x:0) + (g[1]? x>>1:0) + (g[0]? x>>2:0)`，饱和至 `31/63/31`<br>• `auto_ae_en=1` 时叠加 `spu_3a_stats` 的增益偏置 `ae_delta`（饱和 `[1..15]`） | 纯 3 加法器无乘法器；物理上可与 Stage 3 合并同拍省 20 FF（保持独立开关不变） |
-| **旁挂** | `spu_3a_stats` | • **挂载位置在 Stage 2 后、Stage 3 前**（采集线性域增益后结果，形成真负反馈闭环且不受 Gamma 畸变干扰）<br>• 1/4 像素抽样统计平均亮度 `AE_MEAN`（`0..255`）、过曝/欠曝计数 `CLIP_HI/LO`、R/G/B 均值 `AWB_R/G/B`<br>• 帧尾与 `[AE_TARGET_LO, AE_TARGET_HI]` 迟滞比较，自动 ±1 调整下一帧 `ae_delta` | EOF 时经 `opu_frame_done` 锁存入常开 `CRU` 只读寄存器，`PD_ISP` 断电后主机仍可读出 |
+| **旁挂** | `spu_3a_stats` | • **挂载位置在 Stage 2 后、Stage 3 前**（采集线性域增益后结果，形成真负反馈闭环且不受 Gamma 畸变干扰）<br>• 1/4 像素抽样统计平均亮度 `AE_MEAN`（`0..255`）、过曝/欠曝计数 `CLIP_HI/LO`、R/G/B 均值 `AWB_R/G/B`<br>• 帧尾与 `[AE_TARGET_LO, AE_TARGET_HI]` 迟滞比较，自动 ±1 调整下一帧 `ae_delta` | `opu_frame_done` 启动帧尾串行除法，算完后发 `stats_done`（≤ 64 个 `clk_opp` 周期）锁存入常开 `CRU` 只读寄存器；`PMU` 须等 `stats_done` 后才能关断 `PD_ISP`，断电后主机仍可读出 |
 | **Stage 3** | `spu_gamma_tone` | 统一扩至 6-bit (`v∈[0..63]`) 做纯移位 4 段折线（0 ROM，R/B 算完右移回 5-bit 防色偏）：<br>• `00` **Linear**：直通<br>• `01` **sRGB Gamma**（γ≈1/2.2）：`[0..7]` `2×` → `[8..23]` `1.25×` → `[24..47]` `0.75×` → `[48..63]` `0.5×`<br>• `10` **Night Vision 夜视**：`[0..7]` `4×` → `[8..23]` `1×` → `[24..63]` `0.5×`<br>• `11` **High Contrast S 曲线**：暗部 `0.5×` → 中间 `1.5×` → 高光 `0.5×` | 仅比较器 + 移位加，肉眼夜视与对比度提升极其直观 |
 | **Stage 4** | `spu_sharpen_fx` | 2 像素移位寄存 `p0, p1` + 输入 `p2`，高频细节 `hp = 2*p1 - p0 - p2`：<br>• `fx_mode=00` **正常锐化**：`|hp| < sharp_coring` 置 0 防放噪，按 `sharp_k ∈ {0, 1/4, 1/2, 1}` 算 `clamp(p1 + k*hp)`<br>• `fx_mode=01` **边缘轮廓提取**：输出 `|p2 - p0|` 高亮轮廓<br>• `fx_mode=10` **硬件灰度**：`Y6 = ({R,0} + 2*G + {B,0}) >> 2`<br>• `fx_mode=11` **夜视荧光绿**：保留 G 通道输出夜视仪风格 | 行首/行尾旁路保护；`is_left_raw=1` 时保持原图透明输出完成分屏合流 |
 
@@ -59,7 +59,7 @@
 | **`OTU`** | OV 摄像头转换视频流模块：接收外部 4-bit DVP 摄像头信号，2-FF 过采样 `cam_pclk` 解包为内部统一 16-bit AXI4-Stream 视频流；同时执行 4 象限 48-bit 亮度签名运动检测，静止时不唤醒后端处理 | `otu_dvp_rx`<br>`otu_motion_guard` |
 | **`SPU`** | 视频流处理模块：接收 `OTU` 或直接视频流输入，执行全套 0 乘法器、0 行缓存、`II=1` 实时 Mini-ISP 处理（BLC/DPC、AWB/AE 增益、分段 Gamma/夜视、1×3 锐化与特效、硬件左右分屏对比）及旁挂 3A 统计与 Auto-AE 闭环 | `spu_in_unpack`<br>`spu_blc_dpc`<br>`spu_wb_gain`<br>`spu_3a_stats`<br>`spu_gamma_tone`<br>`spu_sharpen_fx` |
 | **`OPU`** | 输出处理模块：将 `SPU` 处理后的内部视频流按 1:1 对称速率打包为外部 4-bit 实时视频流（RGB565 4 拍 / Gray8 2 拍），输出打拍同步信号（`pix_out[3:0]`, `out_valid`, `out_sof`）与 `uio_oe` 控制，帧尾产生 `opu_frame_done`；附带硬件测试彩条自检模式便于回片点亮 | `opu_stream_pack`<br>`opu_sync_ctrl`<br>`opu_test_pat` |
-| **`CRU`** | 控制及寄存器模块：提供外部异步 2 线配置接口与 CDC 跨时钟桥，维护内部 APB-Lite CSR 寄存器组（含 `sof` 帧同步 Shadow 寄存器与常开 3A 只读回传缓存），并根据模式路由外部像素输入至 `OTU` 或直通 `SPU` | `cru_cfg_if`<br>`cru_cdc_bridge`<br>`cru_csr_bank`<br>`cru_in_mux` |
+| **`CRU`** | 控制及寄存器模块：提供外部异步 2 线配置接口与 CDC 跨时钟桥，维护内部 APB-Lite CSR 寄存器组（含 `frame_start` 帧同步 Shadow 寄存器与常开 3A 只读回传缓存），并根据模式路由外部像素输入至 `OTU` 或直通 `SPU` | `cru_cfg_if`<br>`cru_cdc_bridge`<br>`cru_csr_bank`<br>`cru_in_mux` |
 | **`PMU`** | 能源管理模块：统筹系统状态机（休眠 / 巡检 / 抓拍 / 直接视频流）、DVFS 握手与低电保护、统一 `clk_opp` 脉冲分频与时钟门控、`cam_xclk` 输出、软复位释放及 LP-DFT 旁路钳位 | `pmu_fsm_dvfs`<br>`pmu_clk_gen`<br>`pmu_dft_clamp` |
 
 ### 2.2 顶层互连框图（控制面与数据面分离）
@@ -99,7 +99,7 @@
 | **`ui_in`** | `[7]` | `test_mode` | `PMU` | LP-DFT 测试模式使能（高有效） | 高电平激活 Scan/旁路 |
 | **`uo_out`** | `[0]` | `cam_xclk` | `PMU` | 门控 + DVFS 耦合摄像头时钟输出（50% 占空比） | 保持门控或透传 |
 | **`uo_out`** | `[2:1]` | `vid[1:0]` | `PMU` | 外部 PMIC 4 档调压请求输出 | — |
-| **`uo_out`** | `[3]` | `motion_irq` | `PMU` | 运动命中 / 帧完成中断输出 | — |
+| **`uo_out`** | `[3]` | `motion_irq` | `PMU` | 运动命中 / 帧完成中断输出（由 `IRQ_CTRL` 分别使能，复位默认关闭） | — |
 | **`uo_out`** | `[4]` | `sys_active` | `PMU` | `SPU`/`OPU` 激活状态指示（调试 LED） | — |
 | **`uo_out`** | `[5]` | `scan_out` | `PMU` / `PD_ISP` (经 ISO) | 扫描链串行输出（非测试/休眠钳位 `0`） | **Scan 串行输出** |
 | **`uo_out`** | `[6]` | `out_sof` | `OPU` (经 ISO) | 输出视频流帧起始同步脉冲（断电钳位 `0`） | — |
@@ -114,6 +114,7 @@
 - **RGB565（`fmt_gray8 = 0`，4 拍/像素）**：默认 `nibble_lsb_first = 0`（高位先出）：拍 0=`{R[4:1]}`、拍 1=`{R[0], G[5:3]}`、拍 2=`{G[2:0], B[4]}`、拍 3=`{B[3:0]}`；输入与输出位序完全对称，1:1 同速无溢出。
 - **Gray8（`fmt_gray8 = 1`，2 拍/像素）**：拍 0=`Y[7:4]`、拍 1=`Y[3:0]`；`OPU` 输出同样按 2 拍送出 `{G[5:0], G[5:4]}`，保证 1:1 永不溢出。
 - **`cam_pclk` 2-FF 过采样约束**：OV 模式下启用 `pclk_en = 1` 时，不引入额外片内时钟树，要求传感器内部预分频（HM01B0 `OSC_CLK_DIV` / OV7670 `CLKRC`）满足 $f_{\text{pclk}} \le f_{\text{clk\_otu}} / 5$。
+- **最小帧间消隐**：上一帧最后一个 nibble 到下一帧第一个 nibble 之间须 ≥ 96 个 `clk_opp` 周期，留给 3A 帧尾除法（≤ 64 拍）与流水线排空。
 - **内部统一数据面（AXI4-Stream Video）**：`pix_data[15:0]` (`{r[4:0], g[5:0], b[4:0]}`)、`pix_valid`、`pix_sof` (`tuser`)、`pix_eol` (`tlast`)、`is_left_raw`。
 
 ### 3.3 时钟架构建议（兼顾低压时序收敛与零域间 CDC）
@@ -122,6 +123,7 @@
 - **收益**：天然无毛刺、三域同源零域间 CDC、低电压工作点下慢速 HVT 常开域与后端同步降频轻松收敛。
 
 ### 3.4 配置协议与寄存器映射
+- 复位后 `force_sleep = 1`，芯片停在 `SLEEP`，主机写好配置后清零启动；Shadow 寄存器在 `frame_start`（`cam_vsync` 有效沿）更新，可用 `IRQ_CTRL.shadow_hold`（`0x18`）成组更新。
 - 完整 2 线异步协议帧格式（17 拍写 / 19 拍含 2 拍 Turnaround 读、防失步复位、Shadow 机制）及 `0x00`–`0x1F` 全部寄存器定义见独立专题文档：👉 **[docs/register_map.md](../docs/register_map.md)**。
 
 ---
