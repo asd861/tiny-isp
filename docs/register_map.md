@@ -45,11 +45,11 @@ uio_oe5:            0                0      0*         1          0
 - 第 17 拍 `RDATA[0]` 送出后的下降沿，芯片自动拉低 `uio_oe[5] = 0` 释放总线；主机于第 18 拍拉高 `cfg_sio = 1` 结束事务。
 
 ### 1.3 Shadow 双缓冲与常开只读回传机制
-- **Shadow 寄存器（地址 `0x06`–`0x0D`）**：主机可随时通过 2 线接口修改 ISP 画质参数，新值先写入后台寄存器，等到下一次 **`frame_start`** 时整组拷贝至前台生效寄存器，彻底杜绝画面上下撕裂。
+- **Shadow 寄存器（地址 `0x06`–`0x0D`，以及 `SYS_CTRL[5] auto_ae_en`）**：主机可随时通过 2 线接口修改 ISP 画质参数，新值先写入后台寄存器，等到下一次 **`frame_start`** 时整组拷贝至前台生效寄存器，彻底杜绝画面上下撕裂。
   - **`frame_start` 定义**：`CRU` 内对 `cam_vsync`（`ui_in[5]`，按 `vsync_pol` 处理极性并同步后）检测到的**有效沿**，两种模式同源；它早于该帧第一个像素，因此新参数对整帧生效。它不是像素流中的 SOF 标记（`tuser[0]`）。
   - **`SLEEP` 态**：没有帧，后台值直接拷贝至前台（`shadow_hold = 0` 时），保证 `PD_ISP` 上电时参数已就绪。
   - **多寄存器成组更新**：每次写事务只写 1 字节，`frame_start` 可能落在两次写之间。需要同帧生效的一组参数（如 `GAIN_R/G/B`），先写 `shadow_hold = 1`，写完全部参数后再写 `shadow_hold = 0`；期间不做拷贝。
-  - **读回**：读 `0x06`–`0x0D` 返回后台值（最近一次写入的值），不是当前生效值。
+  - **读回**：读 Shadow 寄存器（含 `auto_ae_en`）返回后台值（最近一次写入的值），不是当前生效值。
 - **常开只读 3A 缓存（地址 `0x11`–`0x17`）**：每帧结束时 `opu_frame_done` 启动 `spu_3a_stats` 的帧尾除法，结果算完后由 `spu_3a_stats` 发出 **`stats_done`** 脉冲（`opu_frame_done` 之后 ≤ 64 个 `clk_opp` 周期），`CRU` 仅在该脉冲有效时采样锁存；`PMU` 必须等到 `stats_done` 之后才能关断 `PD_ISP`。即使随后 `SPU`/`OPU` 断电回睡，主机依然可以随时读回上一帧完整统计值。
 - **只能在 `SLEEP` 下修改的配置**：`ov_mode`、`fmt_gray8`、`opu_test_pat`、`CAM_IF_CFG`（`0x02`）、`FRAME_W_DIV4`（`0x04`）、`FRAME_H_DIV4`（`0x05`）为即时生效且无 Shadow，帧中改写会破坏当前帧。主机应先置 `force_sleep = 1`，确认 `PMU_STATUS.cur_state = SLEEP` 后再改。硬件不做拦截。
 - **上电启动流程**：复位后 `force_sleep = 1`，芯片停在 `SLEEP`；主机写好配置后再写 `force_sleep = 0` 启动。
@@ -65,7 +65,7 @@ uio_oe5:            0                0      0*         1          0
 
 | 名称 | 地址 | 类型 | 功能描述 |
 | :--- | :---: | :---: | :--- |
-| `SYS_CTRL` | `0x00` | `RW` | 系统主控（复位默认 `0x10`，即上电停在 `SLEEP`）。`[0] ov_mode`：`1`=OV 摄像头模式（经 `OTU`），`0`=直接视频流模式（绕过 `OTU`）；`[1] fmt_gray8`：`0`=RGB565（4 拍/像素），`1`=Gray8（2 拍/像素）；`[2] auto_wake_en`：开启定时巡检自动唤醒；`[3] force_stream`：OV 模式下 `1`=强制持续输出视频流，`0`=运动命中再唤醒；`[4] force_sleep`：**电平位**，`1`=当前帧结束后进入并保持 `SLEEP`（优先级最高，定时巡检与 `wake_irq` 均不能唤醒），`0`=允许运行；`[5] auto_ae_en`：开启 `SPU` 片内 Auto-AE 闭环；`[6] opu_test_pat`：`1`=`OPU` 输出硬件测试彩条自检；`[7] soft_rst`：写 1 产生单次软复位脉冲并自清零，读回恒为 0（只复位 `OTU`/`SPU`/`OPU` 数据通路，不复位 `CRU` 寄存器） |
+| `SYS_CTRL` | `0x00` | `RW`（`[5]` 为 Shadow） | 系统主控（复位默认 `0x10`，即上电停在 `SLEEP`）。`[0] ov_mode`：`1`=OV 摄像头模式（经 `OTU`），`0`=直接视频流模式（绕过 `OTU`）；`[1] fmt_gray8`：`0`=RGB565（4 拍/像素），`1`=Gray8（2 拍/像素）；`[2] auto_wake_en`：开启定时巡检自动唤醒；`[3] force_stream`：OV 模式下 `1`=强制持续输出视频流，`0`=运动命中再唤醒；`[4] force_sleep`：**电平位**，`1`=当前帧结束后进入并保持 `SLEEP`（优先级最高，定时巡检与 `wake_irq` 均不能唤醒），`0`=允许运行；`[5] auto_ae_en`（**Shadow**，下一次 `frame_start` 生效，避免关闭时帧内增益突变）：开启 `SPU` 片内 Auto-AE 闭环；`[6] opu_test_pat`：`1`=`OPU` 输出硬件测试彩条自检；`[7] soft_rst`：写 1 产生单次软复位脉冲并自清零，读回恒为 0（只复位 `OTU`/`SPU`/`OPU` 数据通路，不复位 `CRU` 寄存器） |
 | `DVFS_CTRL` | `0x01` | `RW` | DVFS 与巡检周期控制（默认 `0x04`）。`[1:0] force_opp_sel`：手动工作点选择（`00`=OPP0，`01`=OPP1，`10`=OPP2，`11`=OPP3，具体电压/频率见 [low_power.md](./low_power.md)）；`[2] dvfs_auto_en`：`1`=自动策略，`0`=手动锁定 `force_opp_sel`；`[7:3] watch_period_cfg`：`SLEEP ↔ OV_WATCH_LP` 巡检唤醒定时器分频配置（单位及 `0` 的含义**待 `PMU` 规格定稿**） |
 | `CAM_IF_CFG` | `0x02` | `RW` | 摄像头与视频接口配置（默认 `0x01`）。`[0] pclk_en`（仅 `ov_mode = 1` 有效，直接视频流模式忽略、固定同步于片内时钟）：`1`=用 `cam_pclk` 2-FF 过采样边沿采数，`0`=直接同步于片内时钟；`[1] pclk_pol`：`0`=上升沿，`1`=下降沿；`[2] href_pol`：`0`=高有效，`1`=低有效；`[3] vsync_pol`：`0`=高有效，`1`=低有效；`[4] nibble_lsb_first`：`0`=高 4-bit 先行，`1`=低 4-bit 先行（输入输出对称）；`[5] wake_irq_en`：`1`=允许 `SLEEP` 态 `uio[7]` 上升沿唤醒；`[6] cam_xclk_en`：`1`=使能 `cam_xclk` 输出给摄像头；`[7]` 保留 |
 | `MOTION_THRESH` | `0x03` | `RW` | 运动唤醒阈值（默认 `0x10`）。`[7:0]` `OTU` 四象限亮度签名差异门限。签名为每象限 12-bit（8.4 定点平均亮度），任一象限 `abs(cur - prev) ≥ (MOTION_THRESH << 2)` 即触发 `motion_hit`；即 1 LSB = 1/4 灰阶，默认值 = 4 灰阶，最大约 64 灰阶。`OTU` 上电后的第一帧只建立参考，不触发 |

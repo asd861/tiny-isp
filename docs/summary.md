@@ -46,7 +46,7 @@
 
 ## 3. 配置协议与寄存器表
 
-- **协议简述**：外部采用纯 `cfg_sck` 同步帧头半双工 2 线协议（`uio[4]=cfg_sck`, `uio[5]=cfg_sio`），经 `cru_cdc_bridge` 转内部 APB-Lite；`0x06`–`0x0D` 为 `frame_start`（`cam_vsync` 有效沿）生效的 Shadow 寄存器，`0x11`–`0x17` 为常开 3A 只读统计，`0x18` 为中断使能与 Shadow 成组更新控制，`0x1F` 为 `CHIP_ID (0xA1)`。
+- **协议简述**：外部采用纯 `cfg_sck` 同步帧头半双工 2 线协议（`uio[4]=cfg_sck`, `uio[5]=cfg_sio`），经 `cru_cdc_bridge` 转内部 APB-Lite；`0x06`–`0x0D` 与 `auto_ae_en` 为 `frame_start`（`cam_vsync` 有效沿）生效的 Shadow 寄存器，`0x11`–`0x17` 为常开 3A 只读统计，`0x18` 为中断使能与 Shadow 成组更新控制，`0x1F` 为 `CHIP_ID (0xA1)`。
 - **详细文档**：👉 **[register_map.md](./register_map.md)**
 
 ---

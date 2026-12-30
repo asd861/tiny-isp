@@ -1,22 +1,22 @@
 # `reglist` Design Specification
 
-> **Block:** `CRU` (power domain `PD_AON`) · **Status:** spec draft, RTL planned
-> **Register addresses, bit fields and reset values:** [`docs/register_map.md`](../../../../../../docs/register_map.md) (single source of truth, not repeated here)
+> **Block:** `CRU` / `csr` (power domain `PD_AON`) · **Status:** spec draft, RTL planned
+> Host-side protocol and usage notes: [`docs/register_map.md`](../../../../../../docs/register_map.md). The two register tables must always match.
 
 ### File List
 
 | File | Description |
 | :---- | :---- |
-| `01_rtl/cru/csr/reglist/reglist.v` | (planned) Register bank of `CRU`: configuration storage, frame-synchronous update, status and statistics readback |
-| `03_dv/cru/csr/reglist/` | (planned) cocotb tests with a small register reference model |
+| `01_rtl/cru/csr/reglist/reglist.v` | (planned) Register list, submodule of `CRU` |
+| `03_dv/cru/csr/reglist/` | (planned) cocotb tests |
 
 ### 1. Functional Description
 
-This block is the control panel of the chip. The host writes settings into it and reads status from it; every other block takes its settings from here. It is always powered, so settings and the last measured results survive while the image-processing part is switched off.
+This block is the control panel of the chip: the host writes settings into it and reads status from it, and every other block takes its settings from here. It is always powered.
 
-- Function 1 — Settings storage: keeps every setting the host writes and drives it to the block that uses it.
-- Function 2 — Tear-free picture updates: picture-quality settings written in the middle of a frame wait until the next frame starts, so one frame never mixes old and new settings. The host can also hold the update while it changes several settings that belong together.
-- Function 3 — Status and results: remembers events (motion seen, frame finished) until the host clears them, raises an interrupt if enabled, and keeps the brightness and colour measurements of the last finished frame.
+- Function 1: store the settings and drive them to the other blocks.
+- Function 2: apply picture-quality settings only when a new frame starts, so one frame never mixes old and new settings.
+- Function 3: remember events and the measurements of the last frame, and raise an interrupt if enabled.
 
 ### 2. Parameters and Interface Signals
 
@@ -24,149 +24,117 @@ This block is the control panel of the chip. The host writes settings into it an
 
 | Parameter | Default Value | Description |
 | :---- | :---- | :---- |
-| `ADDR_W` | `6` | Register address width |
-| `DATA_W` | `8` | Register data width |
-| `CHIP_ID` | `8'hA1` | Value returned at address `0x1F` |
+| `CHIP_ID` | `8'hA1` | Value read at address `0x1F` |
+
+Address width (6) and data width (8) are fixed by the host protocol.
 
 #### 2.2 Interface Signals
 
 | Signal | Direction | Width | Description |
 | :---- | :---- | :---- | :---- |
-| clk | input | 1 | Clock (`clk_opp`); must keep running in `SLEEP` |
-| rst_n | input | 1 | Active-low reset (always-on domain) |
-| psel / penable / pwrite | input | 1 / 1 / 1 | APB-Lite control from `cru_cdc_bridge`; no wait states, no error response |
+| clk | input | 1 | Clock (`clk_opp`) |
+| rst_n | input | 1 | Active-low reset |
+| psel, penable, pwrite | input | 1 each | Register access control, from `cdc_bridge` |
 | paddr | input | 6 | Register address |
 | pwdata | input | 8 | Write data |
-| prdata | output | 8 | Read data, combinational from `paddr` |
-| frame_start | input | 1 | One-clock pulse on the active edge of `cam_vsync` (synchronized, polarity corrected, from `cru_in_mux`) |
-| cur_state | input | 2 | `PMU` state; `00` = `SLEEP` |
-| cur_vid | input | 2 | Voltage request currently driven by `PMU` |
-| vdd_ready_sync / cap_ok_sync | input | 1 / 1 | Synchronized supply status from `PMU` |
-| motion_hit | input | 1 | Event pulse from `OTU` (isolated to 0 when off) |
-| stats_done | input | 1 | Pulse from `spu_3a_stats`: results valid (isolated to 0 when off) |
-| ae_mean / clip_hi / clip_lo | input | 8 / 8 / 8 | Statistics from `spu_3a_stats` |
-| awb_r_mean / awb_g_mean / awb_b_mean | input | 8 / 8 / 8 | Statistics from `spu_3a_stats` |
-| ae_delta | input | 4 (signed) | Automatic-exposure offset from `spu_3a_stats` |
-| cfg_* (immediate) | output | see register map | One output per field of `0x00`–`0x05`, `0x0E`, `0x0F`, e.g. `cfg_ov_mode`, `cfg_frame_w_div4[7:0]` |
-| cfg_* (shadow) | output | see register map | Active copy of each field of `0x06`–`0x0D`, e.g. `cfg_gain_r[3:0]` |
-| soft_rst_pulse | output | 1 | One-clock pulse to `PMU` when 1 is written to `SYS_CTRL[7]` |
-| motion_irq | output | 1 | Interrupt level to pin `uo_out[3]` |
+| prdata | output | 8 | Read data |
+| frame_start | input | 1 | New-frame pulse, from `in_mux` |
+| motion_hit | input | 1 | Motion event pulse, from `OTU` |
+| stats_done | input | 1 | Measurements-valid pulse, from `spu_3a_stats` |
+| ae_mean, clip_hi, clip_lo, awb_r_mean, awb_g_mean, awb_b_mean | input | 8 each | Measurements, from `spu_3a_stats` |
+| ae_delta | input | 4 | Signed exposure offset, from `spu_3a_stats` |
+| cur_state, cur_vid | input | 2 each | Live status, from `PMU` |
+| vdd_ready_sync, cap_ok_sync | input | 1 each | Live supply status, from `PMU` |
+| cfg_\<field\> | output | field width | One output per field marked "cfg" in the table below, e.g. `cfg_gain_r[3:0]` |
+| soft_rst_pulse | output | 1 | Soft-reset pulse, to `PMU` |
+| motion_irq | output | 1 | Interrupt level, to pin `uo_out[3]` |
+
+#### 2.3 Register Address Table
+
+Types: **RW** = takes effect one clock after the write. **RW-S** (shadow) = takes effect at the next frame start. **RO** = read-only. **W1C** = event bit, cleared by writing 1.
+
+| Address | Name | Type | Reset | Bits | Output |
+| :---: | :---- | :---: | :---: | :---- | :---: |
+| `0x00` | `SYS_CTRL` | RW (`[5]` RW-S) | `0x10` | `[0]` ov_mode, `[1]` fmt_gray8, `[2]` auto_wake_en, `[3]` force_stream, `[4]` force_sleep, `[5]` auto_ae_en (RW-S), `[6]` opu_test_pat, `[7]` soft_rst (reads 0, drives `soft_rst_pulse`) | cfg |
+| `0x01` | `DVFS_CTRL` | RW | `0x04` | `[1:0]` force_opp_sel, `[2]` dvfs_auto_en, `[7:3]` watch_period_cfg | cfg |
+| `0x02` | `CAM_IF_CFG` | RW | `0x01` | `[0]` pclk_en, `[1]` pclk_pol, `[2]` href_pol, `[3]` vsync_pol, `[4]` nibble_lsb_first, `[5]` wake_irq_en, `[6]` cam_xclk_en | cfg |
+| `0x03` | `MOTION_THRESH` | RW | `0x10` | `[7:0]` motion_thresh | cfg |
+| `0x04` | `FRAME_W_DIV4` | RW | `0x28` | `[7:0]` frame_w_div4 | cfg |
+| `0x05` | `FRAME_H_DIV4` | RW | `0x1E` | `[7:0]` frame_h_div4 | cfg |
+| `0x06` | `ISP_EN` | RW-S | `0x1F` | `[0]` en_blc, `[1]` en_dpc, `[2]` en_wb, `[3]` en_gamma, `[4]` en_sharp, `[5]` split_demo_en, `[7:6]` fx_mode | cfg |
+| `0x07` | `SPLIT_X` | RW-S | `0x28` | `[7:0]` split_x | cfg |
+| `0x08` | `BLC_OFFSET` | RW-S | `0x00` | `[4:0]` blc_offset | cfg |
+| `0x09` | `DPC_THRESH` | RW-S | `0x06` | `[4:0]` dpc_thresh | cfg |
+| `0x0A` | `GAIN_R` | RW-S | `0x04` | `[3:0]` gain_r | cfg |
+| `0x0B` | `GAIN_G` | RW-S | `0x04` | `[3:0]` gain_g | cfg |
+| `0x0C` | `GAIN_B` | RW-S | `0x04` | `[3:0]` gain_b | cfg |
+| `0x0D` | `GAMMA_SHARP` | RW-S | `0x05` | `[1:0]` gamma_sel, `[3:2]` sharp_k, `[5:4]` sharp_coring | cfg |
+| `0x0E` | `AE_TARGET_LO` | RW | `0x60` | `[7:0]` ae_target_lo | cfg |
+| `0x0F` | `AE_TARGET_HI` | RW | `0xA0` | `[7:0]` ae_target_hi | cfg |
+| `0x10` | `PMU_STATUS` | RO / W1C | live | `[1:0]` cur_state, `[3:2]` cur_vid, `[4]` motion_hit_sticky (W1C, reset 0), `[5]` frame_done_sticky (W1C, reset 0), `[6]` vdd_ready_sync, `[7]` cap_ok_sync | — |
+| `0x11` | `AE_MEAN_RO` | RO | `0x00` | `[7:0]` ae_mean | — |
+| `0x12` | `AE_CLIP_HI_RO` | RO | `0x00` | `[7:0]` clip_hi | — |
+| `0x13` | `AE_CLIP_LO_RO` | RO | `0x00` | `[7:0]` clip_lo | — |
+| `0x14` | `AWB_R_MEAN_RO` | RO | `0x00` | `[7:0]` awb_r_mean | — |
+| `0x15` | `AWB_G_MEAN_RO` | RO | `0x00` | `[7:0]` awb_g_mean | — |
+| `0x16` | `AWB_B_MEAN_RO` | RO | `0x00` | `[7:0]` awb_b_mean | — |
+| `0x17` | `AE_GAIN_CUR_RO` | RO | `0x00` | `[3:0]` ae_delta (signed) | — |
+| `0x18` | `IRQ_CTRL` | RW | `0x00` | `[0]` motion_irq_en, `[1]` frame_irq_en, `[2]` shadow_hold | internal |
+| `0x1F` | `CHIP_ID` | RO | `0xA1` | `[7:0]` chip ID | — |
+
+Bits and addresses not listed read 0 and ignore writes.
 
 ### 3. Input Data Layout
 
-All inputs are synchronous to `clk`; `cru_cdc_bridge`, `cru_in_mux` and `PMU` synchronize them before they arrive, so this block contains no synchronizers.
+- Input data and storage format:
 
-- Input data:
+| Input | Format | When it is taken |
+| :---- | :---- | :---- |
+| Register write | 6-bit address, 8-bit data | Clock edge where `psel && penable && pwrite` |
+| `frame_start`, `motion_hit`, `stats_done` | One-clock pulses | Every clock edge |
+| Measurements | 8-bit unsigned; `ae_delta` 4-bit signed | Only when `stats_done = 1` |
+| Live status | Levels | Not stored, read directly |
 
-  | Group | Signals | How the block takes it |
-  | :---- | :---- | :---- |
-  | Register writes and reads | `psel`, `penable`, `pwrite`, `paddr`, `pwdata` | Stored on the clock edge where `psel && penable && pwrite` |
-  | Event pulses | `frame_start`, `motion_hit`, `stats_done` | High for exactly one clock per event; acted on at that clock edge |
-  | Statistics | `ae_mean`, `clip_*`, `awb_*`, `ae_delta` | Sampled only on the clock edge where `stats_done = 1`; ignored otherwise |
-  | Live status | `cur_state`, `cur_vid`, `vdd_ready_sync`, `cap_ok_sync` | Not stored; passed to the read select |
-
-- Storage format (bit width, arrangement): 8-bit registers, fields as in `docs/register_map.md`.
-- Transfer protocol: APB-Lite without wait states (no `pready`, no `pslverr`).
+- Transfer protocol: APB-Lite without wait states. All inputs are already synchronous to `clk`.
 - Input data layout diagram:
 
 ```text
-clock      :  0      1      2      3
-psel       :  0      1      1      0
-penable    :  0      0      1      0
-pwrite     :  -      1      1      -
-paddr      :  -     0x0A   0x0A    -
-pwdata     :  -     0x06   0x06    -
-register   : old    old    old    0x06     (stored at the edge that ends clock 2)
-
-stats_done :  0      0      1      0
-ae_mean    :  x      x     0x58    x
-AE_MEAN_RO : old    old    old    0x58     (stored at the edge that ends clock 2)
+clock    :  0     1     2     3
+psel     :  0     1     1     0
+penable  :  0     0     1     0
+pwrite   :  -     1     1     -
+paddr    :  -    0x0A  0x0A   -
+pwdata   :  -    0x06  0x06   -
+register : old   old   old   0x06
 ```
 
 ### 4. Output Data Layout
 
-- Output data:
+- Output data and storage format:
 
-  | Group | Signals | How the block drives it |
-  | :---- | :---- | :---- |
-  | Immediate settings | `cfg_*` of `0x00`-`0x05`, `0x0E`, `0x0F` | Directly from the register; new value one clock after the write |
-  | Frame-synchronous settings | `cfg_*` of `0x06`-`0x0D` | Directly from the active copy; new value one clock after `frame_start` |
-  | Read data | `prdata` | Combinational select from `paddr`; `cru_cdc_bridge` captures it when `psel && penable && !pwrite` |
-  | Soft reset | `soft_rst_pulse` | Registered, high for one clock |
-  | Interrupt | `motion_irq` | Level; AND-OR of sticky bits and enable bits |
+| Output | Format | When it changes |
+| :---- | :---- | :---- |
+| `cfg_*` of RW fields | Level, one output per field | One clock after the write |
+| `cfg_*` of RW-S fields | Level, one output per field | One clock after `frame_start` |
+| `prdata` | 8-bit, unused bits 0 | Combinational from `paddr` |
+| `soft_rst_pulse` | One-clock pulse | One clock after writing 1 to `SYS_CTRL[7]` |
+| `motion_irq` | Level | Follows the event and enable bits |
 
-- Storage format (bit width, arrangement): each setting is its own output, not a packed byte. `prdata` is a full byte with reserved bits 0.
-- Transfer protocol: settings are plain levels without handshake; receivers run on the same `clk_opp` source and use them directly. Outputs into a powered-down domain need no isolation because this block is always on.
-- Output data layout diagram:
+- Transfer protocol: plain levels, no handshake.
+- Output data layout diagram (write `GAIN_R = 6` in the middle of a frame):
 
 ```text
-clock          :  0    1    2    3    4    5    6
-write GAIN_R=6 :  0    1    0    0    0    0    0
-pending GAIN_R :  4    4    6    6    6    6    6
-frame_start    :  0    0    0    0    1    0    0
-cfg_gain_r     :  4    4    4    4    4    6    6     (to spu_wb_gain)
-prdata @0x0A   :  4    4    6    6    6    6    6     (returns pending)
+clock        :  0    1    2    3    4    5
+write        :  0    1    0    0    0    0
+written copy :  4    4    6    6    6    6     (also what a read returns)
+frame_start  :  0    0    0    1    0    0
+cfg_gain_r   :  4    4    4    4    6    6
 ```
 
 ### 5. Computation Process
 
-- Complete module block diagram:
-
-```mermaid
-flowchart LR
-    APB["APB-Lite"] --> DEC["Write decode"]
-    DEC --> IMM["Immediate registers"] --> CFG["cfg_* outputs"]
-    DEC --> PEND["Pending registers<br/>0x06-0x0D"]
-    PEND -->|"frame_start or SLEEP,<br/>shadow_hold = 0"| ACT["Active registers"] --> CFG
-    EVT["motion_hit / stats_done"] --> STK["Sticky bits"] --> IRQ["motion_irq"]
-    STAT["3A results"] -->|"stats_done"| RO["Result registers"]
-    IMM --> RD["Read select"]
-    PEND --> RD
-    STK --> RD
-    RO --> RD
-    RD --> PR["prdata"]
-```
-
-- Stage 1 (Step S0) — Write decode:
-  - Input data: APB-Lite write.
-  - Computation: update the addressed register; ignore reserved bits, read-only registers and unused addresses. Writing 1 to `SYS_CTRL[7]` stores nothing and pulses `soft_rst_pulse` for one clock.
-  - Output data: immediate registers, pending registers, `soft_rst_pulse`.
-  - Hardware diagram: see block diagram (Write decode).
-- Stage 2 (Step S1) — Shadow update:
-  - Input data: pending registers, `frame_start`, `cur_state`, `shadow_hold`.
-  - Computation: `if (!shadow_hold && (frame_start || cur_state == SLEEP)) active <= pending`, all fields in the same clock. If a write lands in the same clock as the copy, the old pending value is copied and the new one waits for the next copy.
-  - Output data: active registers.
-  - Hardware diagram: see block diagram (Pending registers, Active registers).
-- Stage 3 (Step S2) — Events and results:
-  - Input data: `motion_hit`, `stats_done`, statistics.
-  - Computation:
-    ```text
-    motion_hit_sticky <= motion_hit | (motion_hit_sticky & ~clear[4])     set wins over clear
-    frame_done_sticky <= stats_done | (frame_done_sticky & ~clear[5])
-    clear[i] = write to 0x10 with pwdata[i] = 1
-    motion_irq = (motion_hit_sticky & motion_irq_en) | (frame_done_sticky & frame_irq_en)
-    if (stats_done) result registers <= statistics
-    ```
-    Statistics are sampled only while `stats_done` is 1, so the zeros forced on these wires at power-down are never stored.
-  - Output data: sticky bits, `motion_irq`, result registers.
-  - Hardware diagram: see block diagram (Sticky bits, Result registers).
-- Stage 4 (Step S3) — Read select:
-  - Input data: `paddr`, all registers, live status.
-  - Computation: select one byte. `0x06`–`0x0D` return the pending value; `0x10` combines live status and sticky bits; unused addresses and reserved bits return 0. Reading has no side effects.
-  - Output data: `prdata`, captured by `cru_cdc_bridge`.
-  - Hardware diagram: see block diagram (Read select).
-
----
-
-### Appendix: Size Estimate and Checks
-
-| Group | Flip-flops |
-| :--- | :---: |
-| Immediate settings `0x00`–`0x05` + soft-reset pulse | 46 + 1 |
-| Pending + active copies `0x06`–`0x0D` | 44 + 44 |
-| `AE_TARGET_LO/HI`, `IRQ_CTRL` | 16 + 3 |
-| Sticky bits | 2 |
-| 3A results `0x11`–`0x17` | 52 |
-| **Total** | **208** |
-
-Checks to cover: reset value of every register; random write/read against the reference model; shadow copy on `frame_start`, in `SLEEP` and with `shadow_hold`; write in the same clock as the copy; sticky set and clear in the same clock; statistics ignored without `stats_done`; unused addresses.
+- No arithmetic and no pipeline. Behaviour rules:
+  - **RW-S fields** (`0x06`–`0x0D` and `auto_ae_en`) have two copies. They are the settings that affect every pixel and may change while video is running. The host writes and reads the first; the second drives `cfg_*`. All fields copy together when `shadow_hold = 0` and (`frame_start = 1` or `cur_state` is `SLEEP`, `00`).
+  - **Event bits**: `motion_hit` sets `motion_hit_sticky`, `stats_done` sets `frame_done_sticky`. If an event and a host clear meet in the same clock, the bit stays set.
+  - **Interrupt**: `motion_irq = (motion_hit_sticky && motion_irq_en) || (frame_done_sticky && frame_irq_en)`.
+  - **Settings that must change only in `SLEEP`** (`ov_mode`, `fmt_gray8`, `opu_test_pat`, `0x02`, `0x04`, `0x05`) are not protected by hardware; the host must follow the rule.
