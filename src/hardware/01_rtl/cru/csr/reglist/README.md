@@ -1,5 +1,5 @@
 # `reglist` — RTL
 
-> **Status:** Placeholder. Nothing is implemented in this folder yet.
+> **Status:** Implemented in `reglist.v`; passes `03_dv/cru/csr/reglist`.
 
 Spec: `../../../../00_spec/cru/csr/reglist/reglist.md`

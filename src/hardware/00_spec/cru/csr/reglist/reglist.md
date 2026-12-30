@@ -1,14 +1,14 @@
 # `reglist` Design Specification
 
-> **Block:** `CRU` / `csr` (power domain `PD_AON`) · **Status:** spec draft, RTL planned
+> **Block:** `CRU` / `csr` (power domain `PD_AON`) · **Status:** RTL implemented, simulated in VCS
 > Host-side protocol and usage notes: [`docs/register_map.md`](../../../../../../docs/register_map.md). The two register tables must always match.
 
 ### File List
 
 | File | Description |
 | :---- | :---- |
-| `01_rtl/cru/csr/reglist/reglist.v` | (planned) Register list, submodule of `CRU` |
-| `03_dv/cru/csr/reglist/` | (planned) cocotb tests |
+| `01_rtl/cru/csr/reglist/reglist.v` | Register list, submodule of `CRU` |
+| `03_dv/cru/csr/reglist/` | `tb_reglist.sv` (min and max sets), `run_vcs.sh` |
 
 ### 1. Functional Description
 
@@ -78,7 +78,7 @@ Types: **RW** = takes effect one clock after the write. **RW-S** (shadow) = take
 | `0x14` | `AWB_R_MEAN_RO` | RO | `0x00` | `[7:0]` awb_r_mean | — |
 | `0x15` | `AWB_G_MEAN_RO` | RO | `0x00` | `[7:0]` awb_g_mean | — |
 | `0x16` | `AWB_B_MEAN_RO` | RO | `0x00` | `[7:0]` awb_b_mean | — |
-| `0x17` | `AE_GAIN_CUR_RO` | RO | `0x00` | `[3:0]` ae_delta (signed) | — |
+| `0x17` | `AE_GAIN_CUR_RO` | RO | `0x00` | `[3:0]` ae_delta (signed; `[7:4]` read 0, not sign-extended) | — |
 | `0x18` | `IRQ_CTRL` | RW | `0x00` | `[0]` motion_irq_en, `[1]` frame_irq_en, `[2]` shadow_hold | internal |
 | `0x1F` | `CHIP_ID` | RO | `0xA1` | `[7:0]` chip ID | — |
 
@@ -116,7 +116,7 @@ register : old   old   old   0x06
 | :---- | :---- | :---- |
 | `cfg_*` of RW fields | Level, one output per field | One clock after the write |
 | `cfg_*` of RW-S fields | Level, one output per field | One clock after `frame_start` |
-| `prdata` | 8-bit, unused bits 0 | Combinational from `paddr` |
+| `prdata` | 8-bit, unused bits 0 | Combinational from `paddr`, not gated by `psel` or `penable` |
 | `soft_rst_pulse` | One-clock pulse | One clock after writing 1 to `SYS_CTRL[7]` |
 | `motion_irq` | Level | Follows the event and enable bits |
 
@@ -135,6 +135,8 @@ cfg_gain_r   :  4    4    4    4    6    6
 
 - No arithmetic and no pipeline. Behaviour rules:
   - **RW-S fields** (`0x06`–`0x0D` and `auto_ae_en`) have two copies. They are the settings that affect every pixel and may change while video is running. The host writes and reads the first; the second drives `cfg_*`. All fields copy together when `shadow_hold = 0` and (`frame_start = 1` or `cur_state` is `SLEEP`, `00`).
+  - **Copy timing**: a write in the same clock as a copy waits for the next copy. A change of `shadow_hold` acts from the next clock, so the old value decides a `frame_start` in the same clock. In `SLEEP`, a write reaches `cfg_*` after two clocks.
+  - **Soft reset**: writing 1 to `SYS_CTRL[7]` also writes the other bits of the same byte, so the host must send their current values. It does not reset this block.
   - **Event bits**: `motion_hit` sets `motion_hit_sticky`, `stats_done` sets `frame_done_sticky`. If an event and a host clear meet in the same clock, the bit stays set.
   - **Interrupt**: `motion_irq = (motion_hit_sticky && motion_irq_en) || (frame_done_sticky && frame_irq_en)`.
   - **Settings that must change only in `SLEEP`** (`ov_mode`, `fmt_gray8`, `opu_test_pat`, `0x02`, `0x04`, `0x05`) are not protected by hardware; the host must follow the rule.
