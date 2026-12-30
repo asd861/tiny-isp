@@ -2,3 +2,5 @@
 // Paths are relative to src/hardware/01_rtl/. Add one source file per line.
 cru/csr/reglist/reglist.v
 cru/csr/cfg_if/cfg_if.v
+common/sync_2ff.v
+cru/csr/cdc_bridge/cdc_bridge.v

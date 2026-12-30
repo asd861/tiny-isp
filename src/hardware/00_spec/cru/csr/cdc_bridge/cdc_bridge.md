@@ -1,14 +1,16 @@
 # `cdc_bridge` Design Specification
 
-> **Block:** `CRU` / `csr` (power domain `PD_AON`) · **Status:** spec final, RTL planned
+> **Block:** `CRU` / `csr` (power domain `PD_AON`) · **Status:** RTL implemented, simulated in VCS
 > Neighbours: [`cfg_if`](../cfg_if/cfg_if.md) (requests), [`reglist`](../reglist/reglist.md) (registers)
 
 ### File List
 
 | File | Description |
 | :---- | :---- |
-| `01_rtl/cru/csr/cdc_bridge/cdc_bridge.v` | (planned) Clock crossing and register access, submodule of `CRU` |
-| `03_dv/cru/csr/cdc_bridge/` | (planned) VCS testbench |
+| `01_rtl/cru/csr/cdc_bridge/cdc_bridge.v` | Clock crossing and register access, submodule of `CRU` |
+| `01_rtl/common/sync_2ff.v` | Two-flop synchronizer, used twice |
+| `03_dv/cru/csr/cdc_bridge/` | `tb_cdc_bridge.sv` (min and max sets), `run_vcs.sh` |
+| `03_dv/cru/csr/chain/` | Test of `cfg_if`, `cdc_bridge` and `reglist` connected together, through the host pins |
 
 ### 1. Functional Description
 
