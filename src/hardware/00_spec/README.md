@@ -18,7 +18,8 @@ This folder is the **single source of truth** for hardware specs. Software golde
 ```text
 00_spec/
 ├── chip_top.md            # top level: pins, blocks, clocks, resets, power domains
-├── cru/<submodule>.md
+├── cru/in_mux/in_mux.md
+├── cru/csr/<submodule>/<submodule>.md   # cfg_if, cdc_bridge, reglist
 ├── pmu/<submodule>.md
 ├── otu/<submodule>.md
 ├── spu/<submodule>.md     # e.g. spu/spu_gamma_tone.md

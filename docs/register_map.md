@@ -12,10 +12,11 @@
 
 ### 1.1 基本电气与时序约定
 - **空闲态（IDLE）**：主机保持 `cfg_sck = 0`、`cfg_sio = 1`；芯片侧 `uio_oe[5] = 0`（高阻输入）。
-- **防失步强制复位**：在 IDLE 状态下，芯片忽略所有 `cfg_sio == 1` 的时钟周期；若因噪声发生协议失步，主机只需连续发送 **≥ 20 个 `cfg_sio = 1` 的 `cfg_sck` 时钟**，协议状态机必然确定性地回到 IDLE。
+- **防失步强制复位**：在 IDLE 状态下，芯片忽略所有 `cfg_sio == 1` 的时钟周期；若因噪声发生协议失步，主机只需连续发送 **≥ 20 个 `cfg_sio = 1` 的 `cfg_sck` 时钟**，协议状态机必然确定性地回到 IDLE。恢复期间芯片可能正在发送读数据，主机应释放数据线、由上拉电阻提供 `1`（或串联电阻），避免双方同时驱动。若丢失的是半个写帧，恢复过程**可能误写一个寄存器**，因此恢复后主机必须重写全部配置。
 - **采样边沿**：主机在 `cfg_sck` 下降沿更新写数据、芯片在 `cfg_sck` **上升沿**采样；读阶段芯片在 `cfg_sck` **下降沿**更新读数据、主机在 `cfg_sck` 上升沿采样。
-- **时钟频率约束（CDC 安全）**：`cfg_sck` 与片内主工作时钟 `clk_opp` 完全异步，通过 `cru_cdc_bridge`（2-FF 同步器 + 4-Phase Toggle 握手）跨时钟域通信；为保证读操作在 2 拍 Turnaround 内完成跨时钟取数，要求：
+- **时钟频率约束（CDC 安全）**：`cfg_sck` 与片内主工作时钟 `clk_opp` 完全异步，通过 `cdc_bridge`（2-FF 同步器 + 单向 Toggle 请求，无应答，靠下述频率约束保证时间）跨时钟域通信；为保证读操作在 2 拍 Turnaround 内完成跨时钟取数，要求：
   $$f_{\text{cfg\_sck}} \le \frac{f_{\text{clk\_opp}}}{8}$$
+  `clk_opp` 降频时该约束同样适用，主机应按可能用到的最低 `clk_opp` 选择 `cfg_sck`；`clk_opp` 在 `SLEEP` 态不得停止。
 
 ### 1.2 帧格式定义（MSB 先行）
 
@@ -28,7 +29,7 @@ cfg_sio| START |  0  | ADDR[5:0]  |  WDATA[7:0]   |  STOP  |
        +-------+-----+------------+---------------+--------+
 Dir:   | <---------------- Host Drives ------------------> |
 ```
-- 仅当第 16 拍采样到 `STOP == 1` 时，`cru_cfg_if` 才翻转 `wr_req_tog` 经 `cru_cdc_bridge` 提交写入 `reglist`（若 `STOP == 0` 则丢弃本次误码写操作）。
+- 仅当第 16 拍采样到 `STOP == 1` 时，`cfg_if` 才翻转 `wr_req_tog` 经 `cdc_bridge` 提交写入 `reglist`（若 `STOP == 0` 则丢弃本次误码写操作）。
 
 #### 读事务（Read — 共 19 个 `cfg_sck` 周期）
 ```text
@@ -42,7 +43,7 @@ uio_oe5:            0                0      0*         1          0
 ```
 - 第 7 拍采完 `ADDR[0]` 后立即翻转 `rd_req_tog` 通知 `clk_opp` 域读取目标寄存器并锁存到读缓冲。
 - **Turnaround（第 8–9 拍）**：主机释放 `cfg_sio` 为高阻，等待 CDC 取数完成；芯片在 **第 9 拍 `cfg_sck` 下降沿** 拉高 `uio_oe[5] = 1` 并驱动 `RDATA[7]`，彻底消除总线竞争（Bus Contention）。
-- 第 17 拍 `RDATA[0]` 送出后的下降沿，芯片自动拉低 `uio_oe[5] = 0` 释放总线；主机于第 18 拍拉高 `cfg_sio = 1` 结束事务。
+- 第 17 拍 `RDATA[0]` 送出后的下降沿，芯片自动拉低 `uio_oe[5] = 0` 释放总线；第 18 拍芯片不检查电平，主机应保持高阻、由上拉电阻给出 `1`，待第 18 拍 `cfg_sck` 下降沿之后再驱动，避免与芯片释放总线的瞬间重叠。
 
 ### 1.3 Shadow 双缓冲与常开只读回传机制
 - **Shadow 寄存器（地址 `0x06`–`0x0D`，以及 `SYS_CTRL[5] auto_ae_en`）**：主机可随时通过 2 线接口修改 ISP 画质参数，新值先写入后台寄存器，等到下一次 **`frame_start`** 时整组拷贝至前台生效寄存器，彻底杜绝画面上下撕裂。
@@ -53,7 +54,7 @@ uio_oe5:            0                0      0*         1          0
 - **常开只读 3A 缓存（地址 `0x11`–`0x17`）**：每帧结束时 `opu_frame_done` 启动 `spu_3a_stats` 的帧尾除法，结果算完后由 `spu_3a_stats` 发出 **`stats_done`** 脉冲（`opu_frame_done` 之后 ≤ 64 个 `clk_opp` 周期），`CRU` 仅在该脉冲有效时采样锁存；`PMU` 必须等到 `stats_done` 之后才能关断 `PD_ISP`。即使随后 `SPU`/`OPU` 断电回睡，主机依然可以随时读回上一帧完整统计值。
 - **只能在 `SLEEP` 下修改的配置**：`ov_mode`、`fmt_gray8`、`opu_test_pat`、`CAM_IF_CFG`（`0x02`）、`FRAME_W_DIV4`（`0x04`）、`FRAME_H_DIV4`（`0x05`）为即时生效且无 Shadow，帧中改写会破坏当前帧。主机应先置 `force_sleep = 1`，确认 `PMU_STATUS.cur_state = SLEEP` 后再改。硬件不做拦截。
 - **上电启动流程**：复位后 `force_sleep = 1`，芯片停在 `SLEEP`；主机写好配置后再写 `force_sleep = 0` 启动。
-- **内部总线**：`cru_cdc_bridge` 在片内 `clk_opp` 域通过极简 **APB-Lite** 寄存器总线访问 `reglist`。
+- **内部总线**：`cdc_bridge` 在片内 `clk_opp` 域通过极简 **APB-Lite** 寄存器总线访问 `reglist`。
 
 ---
 

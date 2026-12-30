@@ -95,7 +95,7 @@ def build_svg() -> str:
         260, 134, 395, 132,
         fill="#EFF6FF", stroke="#3B82F6",
         title="CRU", subtitle="控制及寄存器模块",
-        lines=["cru_cfg_if · cru_cdc_bridge", "reglist (Shadow/3A) · cru_in_mux"],
+        lines=["cfg_if · cdc_bridge", "reglist (Shadow/3A) · in_mux"],
     )
     box(
         725, 134, 375, 132,

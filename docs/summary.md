@@ -37,7 +37,7 @@
 | **`OTU`** | OV 摄像头转换视频流模块：接收外部 4-bit DVP 摄像头信号，2-FF 过采样 `cam_pclk` 解包为内部统一 16-bit AXI4-Stream 视频流；同时执行 4 象限 48-bit 亮度签名运动检测，静止时不唤醒后端处理 | `otu_dvp_rx`<br>`otu_motion_guard` |
 | **`SPU`** | 视频流处理模块：接收 `OTU` 或直接视频流输入，执行全套 0 乘法器、0 行缓存、`II=1` 实时 Mini-ISP 处理（BLC/DPC、AWB/AE 增益、分段 Gamma/夜视、1×3 锐化与特效、硬件左右分屏对比）及旁挂 3A 统计与 Auto-AE 闭环 | `spu_in_unpack`<br>`spu_blc_dpc`<br>`spu_wb_gain`<br>`spu_3a_stats`<br>`spu_gamma_tone`<br>`spu_sharpen_fx` |
 | **`OPU`** | 输出处理模块：将 `SPU` 处理后的内部视频流按 1:1 对称速率打包为外部 4-bit 实时视频流（RGB565 4 拍 / Gray8 2 拍），输出打拍同步信号（`pix_out[3:0]`, `out_valid`, `out_sof`）与 `uio_oe` 控制，帧尾产生 `opu_frame_done`；附带硬件测试彩条自检模式便于回片点亮 | `opu_stream_pack`<br>`opu_sync_ctrl`<br>`opu_test_pat` |
-| **`CRU`** | 控制及寄存器模块：提供外部异步 2 线配置接口与 CDC 跨时钟桥，维护内部 APB-Lite CSR 寄存器组（含 `frame_start` 帧同步 Shadow 寄存器与常开 3A 只读回传缓存），并根据模式路由外部像素输入至 `OTU` 或直通 `SPU` | `cru_cfg_if`<br>`cru_cdc_bridge`<br>`reglist`<br>`cru_in_mux` |
+| **`CRU`** | 控制及寄存器模块：提供外部异步 2 线配置接口与 CDC 跨时钟桥，维护内部 APB-Lite CSR 寄存器组（含 `frame_start` 帧同步 Shadow 寄存器与常开 3A 只读回传缓存），并根据模式路由外部像素输入至 `OTU` 或直通 `SPU` | `cfg_if`<br>`cdc_bridge`<br>`reglist`<br>`in_mux` |
 | **`PMU`** | 能源管理模块：统筹系统状态机（休眠 / 巡检 / 抓拍 / 直接视频流）、DVFS 握手与低电保护、统一 `clk_opp` 脉冲分频与时钟门控、`cam_xclk` 输出、软复位释放及 LP-DFT 旁路钳位 | `pmu_fsm_dvfs`<br>`pmu_clk_gen`<br>`pmu_dft_clamp` |
 
 ![tiny-isp 顶层互连框图](./top-specs/tiny_isp_top_interconnect.svg)
@@ -46,7 +46,7 @@
 
 ## 3. 配置协议与寄存器表
 
-- **协议简述**：外部采用纯 `cfg_sck` 同步帧头半双工 2 线协议（`uio[4]=cfg_sck`, `uio[5]=cfg_sio`），经 `cru_cdc_bridge` 转内部 APB-Lite；`0x06`–`0x0D` 与 `auto_ae_en` 为 `frame_start`（`cam_vsync` 有效沿）生效的 Shadow 寄存器，`0x11`–`0x17` 为常开 3A 只读统计，`0x18` 为中断使能与 Shadow 成组更新控制，`0x1F` 为 `CHIP_ID (0xA1)`。
+- **协议简述**：外部采用纯 `cfg_sck` 同步帧头半双工 2 线协议（`uio[4]=cfg_sck`, `uio[5]=cfg_sio`），经 `cdc_bridge` 转内部 APB-Lite；`0x06`–`0x0D` 与 `auto_ae_en` 为 `frame_start`（`cam_vsync` 有效沿）生效的 Shadow 寄存器，`0x11`–`0x17` 为常开 3A 只读统计，`0x18` 为中断使能与 Shadow 成组更新控制，`0x1F` 为 `CHIP_ID (0xA1)`。
 - **详细文档**：👉 **[register_map.md](./register_map.md)**
 
 ---
