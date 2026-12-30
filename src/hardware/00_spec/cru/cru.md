@@ -47,6 +47,7 @@ Every port has the same name, width and meaning as the submodule port it connect
 | `otu_href`, `otu_vsync`, `otu_pclk` | output | 1 each | `in_mux` |
 | `spu_pix` | output | 4 | `in_mux` |
 | `spu_href`, `spu_vsync` | output | 1 each | `in_mux` |
+| `frame_start` | output | 1 | `in_mux`; also used by `reglist` |
 | `motion_hit`, `stats_done` | input | 1 each | `reglist` |
 | `ae_mean`, `clip_hi`, `clip_lo`, `awb_r_mean`, `awb_g_mean`, `awb_b_mean` | input | 8 each | `reglist` |
 | `ae_delta` | input | 4 | `reglist` |
@@ -82,7 +83,7 @@ Every port has the same name, width and meaning as the submodule port it connect
 | `cdc_bridge` | `rd_data` | `cfg_if` |
 | `cdc_bridge` | `psel`, `penable`, `pwrite`, `paddr`, `pwdata` | `reglist` |
 | `reglist` | `prdata` | `cdc_bridge` |
-| `in_mux` | `frame_start` | `reglist` |
+| `in_mux` | `frame_start` (also a port) | `reglist` |
 | `reglist` | `cfg_ov_mode`, `cfg_vsync_pol` (also ports) | `in_mux` |
 
 ```mermaid

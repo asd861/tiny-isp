@@ -24,7 +24,7 @@ The script exits with 0 only if the glue logic check passes and both sets print 
 
 | Set | `cfg_sck` | Video timing | First values |
 | :---- | :---- | :---- | :---- |
-| `+SET=min` | Exactly `clk / 8`, any phase and duty cycle | Shortest legal: `vsync` 2 clocks, 32 clocks after the last piece; next piece after 96 | Registers `0x00`, video `0` |
+| `+SET=min` | Exactly `clk / 8`, any phase and duty cycle | Shortest legal: `vsync` 2 clocks, at least 32 clocks after the last piece (stricter than the 96 of the spec) | Registers `0x00`, video `0` |
 | `+SET=max` | Irregular, period 20 to 90 clocks, with pauses | Long lines, blanking and `vsync` | Registers `0xFF`, video `0xF` |
 
 Both sets also use a distinct value per register, its inverse, and random data.

@@ -65,7 +65,7 @@ y\x  0 1 2 3 4 5 ...
 
 - Output data: six 8-bit statistics and the signed 4-bit `ae_delta`, once per frame.
 - Storage format (bit width, arrangement): unsigned 0..255 each; `AE_GAIN_CUR_RO[3:0]` holds `ae_delta` in two's complement (e.g. −3 → `0xD`).
-- Transfer protocol: results are stable when `stats_done` pulses, and `CRU` latches them into its read-only registers on that pulse only. `stats_done` follows every `opu_frame_done`, also when `N = 0`. The input needs at least 96 clocks between the last nibble of a frame and the first nibble of the next, so the division ends before the accumulators are cleared. `ae_delta` takes effect in `spu_wb_gain` at the next SOF.
+- Transfer protocol: results are stable when `stats_done` pulses, and `CRU` latches them into its read-only registers on that pulse only. `stats_done` follows every `opu_frame_done`, also when `N = 0`. The input needs at least 96 clocks between the last nibble of a frame and the active edge of the next `vsync`, so the division ends before the accumulators are cleared. `ae_delta` takes effect in `spu_wb_gain` at the next SOF.
 - Output data layout diagram:
 
 ```text

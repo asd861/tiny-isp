@@ -59,8 +59,7 @@ None.
   - Camera mode: all pins are asynchronous to `clk`; `otu_dvp_rx` synchronizes them.
 - Rules for the video source:
   - `vsync` stays active for at least 2 clocks and inactive for at least 2 clocks.
-  - The active edge of `vsync` comes at least 32 clocks after the last 4-bit piece of the previous frame, so that the new settings do not reach pixels still inside the pipeline.
-  - The first 4-bit piece of a frame comes at least 96 clocks after the last piece of the previous frame (needed by `spu_3a_stats`).
+  - The active edge of `vsync` comes at least 96 clocks after the last 4-bit piece of the previous frame. By then the last pixels have left the pipeline, the measurements of `spu_3a_stats` are finished and `stats_done` has been given, so nothing of the old frame overlaps the new one.
 - Input data layout diagram (direct mode, active-high):
 
 ```text

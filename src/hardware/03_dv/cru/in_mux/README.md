@@ -23,7 +23,7 @@ The script exits with 0 only if both sets print `TEST PASSED`. Logs (`min.log`, 
 
 | Set | Base data | Direct frame | `vsync` active | Gaps |
 | :---- | :---: | :---: | :---: | :---- |
-| `+SET=min` | `0x0` | 8 pieces x 2 lines | 2 clocks | the minimum of spec section 3 (32 and 96 clocks), 1 clock between lines |
+| `+SET=min` | `0x0` | 8 pieces x 2 lines | 2 clocks | `vsync` after 32 clocks (stricter than the 96 of the spec), 1 clock between lines |
 | `+SET=max` | `0xF` | 320 pieces x 8 lines | 200 clocks, also 3000 | 300 clocks before the first line, 50 between lines |
 
 Both sets also run walking-one, asymmetric and random data. Camera frames are 8 x 2 (min) and 96 x 6 (max) pieces, with a `cam_pclk` unrelated to `clk`.

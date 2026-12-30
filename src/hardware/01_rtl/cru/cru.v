@@ -38,6 +38,9 @@ module cru #(
     output wire       spu_href,
     output wire       spu_vsync,
 
+    // One-clock pulse per frame, to pmu_fsm (also used by reglist)
+    output wire       frame_start,
+
     // One-clock event pulses
     input  wire       motion_hit,
     input  wire       stats_done,
@@ -122,9 +125,6 @@ module cru #(
     wire [5:0] paddr;
     wire [7:0] pwdata;
     wire [7:0] prdata;
-
-    // in_mux -> reglist
-    wire       frame_start;
 
     cfg_if u_cfg_if (
         .cfg_sck    (cfg_sck),

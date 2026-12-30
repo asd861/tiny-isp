@@ -23,8 +23,8 @@
 <text x="912.5" y="168" text-anchor="middle" font-family="Noto Sans CJK SC, DejaVu Sans, sans-serif" font-size="18" font-weight="700" fill="#0F172A">PMU</text>
 <text x="912.5" y="190" text-anchor="middle" font-family="Noto Sans CJK SC, DejaVu Sans, sans-serif" font-size="13" font-weight="600" fill="#64748B">能源管理模块</text>
 <line x1="743" y1="202" x2="1082" y2="202" stroke="#64748B" stroke-opacity="0.25" stroke-width="1"/>
-<text x="912.5" y="226" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11.5" fill="#475569">pmu_fsm_dvfs · pmu_clk_gen</text>
-<text x="912.5" y="248" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11.5" fill="#475569">pmu_dft_clamp</text>
+<text x="912.5" y="226" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11.5" fill="#475569">pmu_fsm · pmu_pwr_seq</text>
+<text x="912.5" y="248" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11.5" fill="#475569">pmu_clk_gen · pmu_dft_clamp</text>
 <rect x="260" y="412" width="215" height="168" rx="10" ry="10" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8"/>
 <text x="367.5" y="446" text-anchor="middle" font-family="Noto Sans CJK SC, DejaVu Sans, sans-serif" font-size="18" font-weight="700" fill="#0F172A">OTU</text>
 <text x="367.5" y="468" text-anchor="middle" font-family="Noto Sans CJK SC, DejaVu Sans, sans-serif" font-size="13" font-weight="600" fill="#D97706">OV 转换视频流</text>

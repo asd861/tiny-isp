@@ -101,7 +101,7 @@ def build_svg() -> str:
         725, 134, 375, 132,
         fill="#F1F5F9", stroke="#64748B",
         title="PMU", subtitle="能源管理模块",
-        lines=["pmu_fsm_dvfs · pmu_clk_gen", "pmu_dft_clamp"],
+        lines=["pmu_fsm · pmu_pwr_seq", "pmu_clk_gen · pmu_dft_clamp"],
     )
 
     # Bottom Row: OTU -> SPU -> OPU

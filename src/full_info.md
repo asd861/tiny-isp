@@ -60,7 +60,7 @@
 | **`SPU`** | 视频流处理模块：接收 `OTU` 或直接视频流输入，执行全套 0 乘法器、0 行缓存、`II=1` 实时 Mini-ISP 处理（BLC/DPC、AWB/AE 增益、分段 Gamma/夜视、1×3 锐化与特效、硬件左右分屏对比）及旁挂 3A 统计与 Auto-AE 闭环 | `spu_in_unpack`<br>`spu_blc_dpc`<br>`spu_wb_gain`<br>`spu_3a_stats`<br>`spu_gamma_tone`<br>`spu_sharpen_fx` |
 | **`OPU`** | 输出处理模块：将 `SPU` 处理后的内部视频流按 1:1 对称速率打包为外部 4-bit 实时视频流（RGB565 4 拍 / Gray8 2 拍），输出打拍同步信号（`pix_out[3:0]`, `out_valid`, `out_sof`）与 `uio_oe` 控制，帧尾产生 `opu_frame_done`；附带硬件测试彩条自检模式便于回片点亮 | `opu_stream_pack`<br>`opu_sync_ctrl`<br>`opu_test_pat` |
 | **`CRU`** | 控制及寄存器模块：提供外部异步 2 线配置接口与 CDC 跨时钟桥，维护内部 APB-Lite CSR 寄存器组（含 `frame_start` 帧同步 Shadow 寄存器与常开 3A 只读回传缓存），并根据模式路由外部像素输入至 `OTU` 或直通 `SPU` | `cfg_if`<br>`cdc_bridge`<br>`reglist`<br>`in_mux` |
-| **`PMU`** | 能源管理模块：统筹系统状态机（休眠 / 巡检 / 抓拍 / 直接视频流）、DVFS 握手与低电保护、统一 `clk_opp` 脉冲分频与时钟门控、`cam_xclk` 输出、软复位释放及 LP-DFT 旁路钳位 | `pmu_fsm_dvfs`<br>`pmu_clk_gen`<br>`pmu_dft_clamp` |
+| **`PMU`** | 能源管理模块：统筹系统状态机（休眠 / 巡检 / 抓拍 / 直接视频流）、DVFS 握手与低电保护、统一 `clk_opp` 脉冲分频与时钟门控、`cam_xclk` 输出、软复位释放及 LP-DFT 旁路钳位 | `pmu_fsm`<br>`pmu_pwr_seq`<br>`pmu_clk_gen`<br>`pmu_dft_clamp` |
 
 ### 2.2 顶层互连框图（控制面与数据面分离）
 ![tiny-isp 顶层互连框图](../docs/top-specs/tiny_isp_top_interconnect.svg)
@@ -114,7 +114,7 @@
 - **RGB565（`fmt_gray8 = 0`，4 拍/像素）**：默认 `nibble_lsb_first = 0`（高位先出）：拍 0=`{R[4:1]}`、拍 1=`{R[0], G[5:3]}`、拍 2=`{G[2:0], B[4]}`、拍 3=`{B[3:0]}`；输入与输出位序完全对称，1:1 同速无溢出。
 - **Gray8（`fmt_gray8 = 1`，2 拍/像素）**：拍 0=`Y[7:4]`、拍 1=`Y[3:0]`；`OPU` 输出同样按 2 拍送出 `{G[5:0], G[5:4]}`，保证 1:1 永不溢出。
 - **`cam_pclk` 2-FF 过采样约束**：OV 模式下启用 `pclk_en = 1` 时，不引入额外片内时钟树，要求传感器内部预分频（HM01B0 `OSC_CLK_DIV` / OV7670 `CLKRC`）满足 $f_{\text{pclk}} \le f_{\text{clk\_otu}} / 5$。
-- **最小帧间消隐**：上一帧最后一个 nibble 到下一帧第一个 nibble 之间须 ≥ 96 个 `clk_opp` 周期，留给 3A 帧尾除法（≤ 64 拍）与流水线排空；其中 `cam_vsync` 有效沿须比上一帧最后一个 nibble 晚 ≥ 32 个 `clk_opp` 周期，避免新参数作用于流水线中的旧像素。
+- **最小帧间消隐**：`cam_vsync` 有效沿须比上一帧最后一个 nibble 晚 ≥ 96 个 `clk_opp` 周期，留给流水线排空、3A 帧尾除法（≤ 64 拍）与 `stats_done`，保证新旧两帧不重叠。
 - **内部统一数据面（AXI4-Stream Video）**：`pix_data[15:0]` (`{r[4:0], g[5:0], b[4:0]}`)、`pix_valid`、`pix_sof` (`tuser`)、`pix_eol` (`tlast`)、`is_left_raw`。
 
 ### 3.3 时钟架构建议（兼顾低压时序收敛与零域间 CDC）

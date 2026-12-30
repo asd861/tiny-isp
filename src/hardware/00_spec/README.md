@@ -21,7 +21,7 @@ This folder is the **single source of truth** for hardware specs. Software golde
 ├── cru/cru.md             # CRU top level
 ├── cru/in_mux/in_mux.md
 ├── cru/csr/<submodule>/<submodule>.md   # cfg_if, cdc_bridge, reglist
-├── pmu/<submodule>.md
+├── pmu/<submodule>/<submodule>.md
 ├── otu/<submodule>.md
 ├── spu/<submodule>.md     # e.g. spu/spu_gamma_tone.md
 └── opu/<submodule>.md

@@ -27,6 +27,7 @@
     .otu_pix(o_otu[N][6:3]), .otu_href(o_otu[N][2]), .otu_vsync(o_otu[N][1]),                   \
     .otu_pclk(o_otu[N][0]),                                                                     \
     .spu_pix(o_spu[N][5:2]), .spu_href(o_spu[N][1]), .spu_vsync(o_spu[N][0]),                   \
+    .frame_start(o_fs[N]),                                                                      \
     .motion_hit(motion_hit), .stats_done(stats_done),                                           \
     .ae_mean(st_in[0]), .clip_hi(st_in[1]), .clip_lo(st_in[2]),                                 \
     .awb_r_mean(st_in[3]), .awb_g_mean(st_in[4]), .awb_b_mean(st_in[5]), .ae_delta(ae_delta),   \
@@ -78,7 +79,7 @@ module tb_cru;
   wire [5:0]   o_spu [0:1];                         // {pix, href, vsync}
   wire [6:0]   o_otu [0:1];                         // {pix, href, vsync, pclk}
   wire [1:0]   o_sio [0:1];                         // {oe, out}
-  wire         o_soft [0:1], o_irq [0:1];
+  wire         o_soft [0:1], o_irq [0:1], o_fs [0:1];
   localparam logic [127:0] CFG_MASK = 128'hFFFF_3F0F_0F0F_1F1F_FFFF_FFFF_FF7F_FF7F;
 
   for (genvar n = 0; n < 2; n++)
@@ -215,6 +216,9 @@ module tb_cru;
   function automatic logic [6:0] m_otu();
     return m_act[0] ? {pix, href, vsync, pclk} : 7'd0;
   endfunction
+  function automatic logic m_fs();
+    return (m_v2 != m_act[19]) && (m_v3 == m_act[19]);
+  endfunction
   function automatic logic m_irq_o();
     return (m_mh & m_irq[0]) | (m_fd & m_irq[1]);
   endfunction
@@ -223,8 +227,8 @@ module tb_cru;
   function automatic void compare(input string why);
     for (int n = 0; n < 2; n++) begin
       checks++;
-      if ({o_cfg[n], o_spu[n], o_otu[n], o_soft[n], o_irq[n], o_sio[n]} !==
-          {m_act, m_spu, m_otu(), m_soft, m_irq_o(), m_oe, m_so[n]}) begin
+      if ({o_cfg[n], o_spu[n], o_otu[n], o_soft[n], o_irq[n], o_sio[n], o_fs[n]} !==
+          {m_act, m_spu, m_otu(), m_soft, m_irq_o(), m_oe, m_so[n], m_fs()}) begin
         for (int a = 0; a < 16; a++)
           if (o_cfg[n][a * 8 +: 8] !== m_act[a * 8 +: 8])
             fail($sformatf("%s: dut %0d, cfg outputs of register 0x%02h", why, n, a),
@@ -235,6 +239,8 @@ module tb_cru;
           fail($sformatf("%s: dut %0d, otu {pix,href,vsync,pclk}", why, n), 128'(o_otu[n]), 128'(m_otu()));
         if (o_soft[n] !== m_soft)
           fail($sformatf("%s: dut %0d, soft_rst_pulse", why, n), 128'(o_soft[n]), 128'(m_soft));
+        if (o_fs[n]   !== m_fs())
+          fail($sformatf("%s: dut %0d, frame_start", why, n), 128'(o_fs[n]), 128'(m_fs()));
         if (o_irq[n]  !== m_irq_o())
           fail($sformatf("%s: dut %0d, motion_irq", why, n), 128'(o_irq[n]), 128'(m_irq_o()));
         if (o_sio[n]  !== {m_oe, m_so[n]})
