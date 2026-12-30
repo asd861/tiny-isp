@@ -1,14 +1,14 @@
 # `pmu_pwr_seq` Design Specification
 
-> **Block:** `PMU` (power domain `PD_AON`) · **Status:** spec final, RTL planned
+> **Block:** `PMU` (power domain `PD_AON`) · **Status:** RTL implemented, simulated in VCS
 > Used twice: once for the camera part (`PD_CAM_RX`), once for the image part (`PD_ISP`).
 
 ### File List
 
 | File | Description |
 | :---- | :---- |
-| `01_rtl/pmu/pmu_pwr_seq/pmu_pwr_seq.v` | (planned) Power-up and power-down sequence of one power domain, submodule of `PMU` |
-| `03_dv/pmu/pmu_pwr_seq/` | (planned) VCS testbench |
+| `01_rtl/pmu/pmu_pwr_seq/pmu_pwr_seq.v` | Power-up and power-down sequence of one power domain, submodule of `PMU` |
+| `03_dv/pmu/pmu_pwr_seq/` | `tb_pmu_pwr_seq.sv` (alone and with `pmu_fsm`; min and max sets), `run_vcs.sh` |
 
 ### 1. Functional Description
 
@@ -107,6 +107,8 @@ The four output flops are the state; there is no separate state register. `wait_
 | `req` rises in `OFF` until `on` = 1 | `PWR_WAIT` + 3 |
 | `req` falls in `ON` until `off` = 1 | 4 |
 | `soft_rst_pulse` in `ON` until `on` = 1 again | 3 |
+
+If `soft_rst_pulse` and `req` = 0 come together in `ON`, the pulse wins and `off` = 1 follows after 3 edges instead of 4.
 
 #### 6.4 Rules for the Neighbours
 

@@ -7,3 +7,4 @@ cru/csr/cdc_bridge/cdc_bridge.v
 cru/in_mux/in_mux.v
 cru/cru.v
 pmu/pmu_fsm/pmu_fsm.v
+pmu/pmu_pwr_seq/pmu_pwr_seq.v
