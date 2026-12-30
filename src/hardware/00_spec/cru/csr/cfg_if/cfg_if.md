@@ -1,14 +1,14 @@
 # `cfg_if` Design Specification
 
-> **Block:** `CRU` / `csr` (power domain `PD_AON`) · **Status:** spec final, RTL planned
+> **Block:** `CRU` / `csr` (power domain `PD_AON`) · **Status:** RTL implemented, simulated in VCS
 > Host-side protocol: [`docs/register_map.md`](../../../../../../docs/register_map.md) §1
 
 ### File List
 
 | File | Description |
 | :---- | :---- |
-| `01_rtl/cru/csr/cfg_if/cfg_if.v` | (planned) Two-wire serial interface, submodule of `CRU` |
-| `03_dv/cru/csr/cfg_if/` | (planned) VCS testbench |
+| `01_rtl/cru/csr/cfg_if/cfg_if.v` | Two-wire serial interface, submodule of `CRU` |
+| `03_dv/cru/csr/cfg_if/` | `tb_cfg_if.sv` (min and max sets), `run_vcs.sh` |
 
 ### 1. Functional Description
 

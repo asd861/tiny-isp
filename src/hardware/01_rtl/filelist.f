@@ -1,3 +1,4 @@
 // tiny-isp RTL file list.
 // Paths are relative to src/hardware/01_rtl/. Add one source file per line.
 cru/csr/reglist/reglist.v
+cru/csr/cfg_if/cfg_if.v
