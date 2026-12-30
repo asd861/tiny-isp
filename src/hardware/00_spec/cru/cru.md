@@ -1,19 +1,19 @@
 # `cru` Design Specification
 
-> **Block:** `CRU` top level (power domain `PD_AON`) · **Status:** spec final, RTL planned
+> **Block:** `CRU` top level (power domain `PD_AON`) · **Status:** RTL implemented, simulated in VCS
 > Submodule specs: [`cfg_if`](csr/cfg_if/cfg_if.md), [`cdc_bridge`](csr/cdc_bridge/cdc_bridge.md), [`reglist`](csr/reglist/reglist.md), [`in_mux`](in_mux/in_mux.md)
 
 ### File List
 
 | File | Description |
 | :---- | :---- |
-| `01_rtl/cru/cru.v` | (planned) Top level of `CRU`: instances and wires only |
+| `01_rtl/cru/cru.v` | Top level of `CRU`: instances and wires only |
 | `01_rtl/cru/csr/cfg_if/cfg_if.v` | Two-wire serial interface |
 | `01_rtl/cru/csr/cdc_bridge/cdc_bridge.v` | Clock crossing and register access |
 | `01_rtl/cru/csr/reglist/reglist.v` | Registers |
 | `01_rtl/cru/in_mux/in_mux.v` | Video input routing and frame start |
 | `01_rtl/common/sync_2ff.v` | Two-flop synchronizer |
-| `03_dv/cru/top/` | (planned) VCS testbench |
+| `03_dv/cru/top/` | `tb_cru.sv` (min and max sets), `check_no_glue.py`, `run_vcs.sh` |
 
 ### 1. Functional Description
 
@@ -100,4 +100,4 @@ flowchart LR
     MX --> SPU["spu_*"]
 ```
 
-- Size: the sum of the submodules, 209 + 24 + 31 + 9 = 273 flops.
+- Size: the sum of the submodules, 209 + 24 + 31 + 9 = 273 flops. Trial synthesis (Genus, `sky130_fd_sc_hd`, `ss_100C_1v60`, no scan, clock tree or power gating) gives 273 flops, no latches, about 10,100 µm².

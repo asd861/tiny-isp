@@ -1,14 +1,14 @@
 # `in_mux` Design Specification
 
-> **Block:** `CRU` (power domain `PD_AON`) · **Status:** spec final, RTL planned
+> **Block:** `CRU` (power domain `PD_AON`) · **Status:** RTL implemented, simulated in VCS
 
 ### File List
 
 | File | Description |
 | :---- | :---- |
-| `01_rtl/cru/in_mux/in_mux.v` | (planned) Video input routing and frame-start detection, submodule of `CRU` |
+| `01_rtl/cru/in_mux/in_mux.v` | Video input routing and frame-start detection, submodule of `CRU` |
 | `01_rtl/common/sync_2ff.v` | Two-flop synchronizer, used once |
-| `03_dv/cru/in_mux/` | (planned) VCS testbench |
+| `03_dv/cru/in_mux/` | `tb_in_mux.sv` (min and max sets), `run_vcs.sh` |
 
 ### 1. Functional Description
 
@@ -82,7 +82,8 @@ pix_in    :  -    -    -   [ first pixel, 4 pieces ] ...  -
 | `frame_start` | Pulse per frame | Pulse per frame |
 
 - No format conversion: `otu_dvp_rx` and `spu_in_unpack` turn this format into AXI4-Stream Video.
-- Polarity is not changed on `otu_*` and `spu_*`; the receivers apply `href_pol` and `vsync_pol` themselves.
+- Polarity is not changed on `otu_*` and `spu_*`; the receivers apply `href_pol` and `vsync_pol` themselves. With an active-low setting, the 0 on the unselected side therefore reads as "active"; the unselected receiver must be off or ignore its input.
+- Until the host selects camera mode (`cfg_ov_mode` resets to 0), asynchronous camera pins may reach the `spu_*` flops. This is harmless in `SLEEP` and is a waiver for the CDC check.
 - Output data layout diagram (direct mode, `cfg_vsync_pol` = 0):
 
 ```text
@@ -106,5 +107,5 @@ No arithmetic and no pipeline.
 
   A change of `cfg_vsync_pol` therefore gives no false pulse while `vsync` is steady.
 - Both modes use the same frame-start path. In direct mode the synchronizer is not needed, but the delay is harmless: the new settings are valid after edge 3, before `spu_in_unpack` completes the first pixel.
-- Reset puts all flops to 0. If `vsync` is 1 at that time, one false pulse follows; it has no effect because the chip is in `SLEEP`.
+- Reset puts all flops to 0. If `vsync` is 1 and `cfg_vsync_pol` is 0 (its reset value) at that time, one false pulse follows; it has no effect because the chip is in `SLEEP`.
 - Expected size: 9 flops (`spu_*` 6, frame start 3).
