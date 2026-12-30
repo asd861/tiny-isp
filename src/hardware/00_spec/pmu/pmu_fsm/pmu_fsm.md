@@ -1,14 +1,14 @@
 # `pmu_fsm` Design Specification
 
-> **Block:** `PMU` (power domain `PD_AON`) · **Status:** spec final, RTL planned
+> **Block:** `PMU` (power domain `PD_AON`) · **Status:** RTL implemented, simulated in VCS
 
 ### File List
 
 | File | Description |
 | :---- | :---- |
-| `01_rtl/pmu/pmu_fsm/pmu_fsm.v` | (planned) Operating-state machine of the chip, submodule of `PMU` |
+| `01_rtl/pmu/pmu_fsm/pmu_fsm.v` | Operating-state machine of the chip, submodule of `PMU` |
 | `01_rtl/common/sync_2ff.v` | Two-flop synchronizer, used three times |
-| `03_dv/pmu/pmu_fsm/` | (planned) VCS testbench |
+| `03_dv/pmu/pmu_fsm/` | `tb_pmu_fsm.sv` (min and max sets), `run_vcs.sh` |
 
 ### 1. Functional Description
 
@@ -97,7 +97,7 @@ No arithmetic and no pipeline. Section 6 is the operating-state machine, section
 | :---- | :---- |
 | `all_off` | `otu_off && isp_off` |
 | `patrol` | `cfg_auto_wake_en \|\| cfg_wake_irq_en`: sleep between watch periods |
-| `sleep_timer` | `WATCH_SCALE_W + 5` bits. Counts up by 1 per clock while the state is `SLEEP`, `cfg_force_sleep` = 0, `cfg_ov_mode` = 1 and `cfg_auto_wake_en` = 1, and stops counting when `timer_done`; otherwise it is set to 0 |
+| `sleep_timer` | `WATCH_SCALE_W + 5` bits. Counts up by 1 per clock while the state is `SLEEP`, `cfg_force_sleep` = 0, `cfg_ov_mode` = 1 and `cfg_auto_wake_en` = 1, and holds its value while `timer_done`; otherwise it is set to 0 |
 | `timer_done` | `sleep_timer >= (cfg_watch_period_cfg + 1) * 2^WATCH_SCALE_W - 1` |
 | `wake` | (`cfg_auto_wake_en` and `timer_done`) or (`cfg_wake_irq_en` and a rising edge of the synchronized `wake_irq` in this clock) |
 | `frame_cnt` | 5 bits. Set to 0 at every state change and by `motion_hit`; otherwise +1 on `frame_start` while `otu_on` = 1, stopping at 31 |
@@ -139,7 +139,12 @@ stateDiagram-v2
 - Because the timer starts from 0 on entry, a sleep lasts exactly `(cfg_watch_period_cfg + 1) × 2^WATCH_SCALE_W` clocks, or longer if the domains need more time to switch off.
 - `frame_start` comes at least 96 clocks after the last data of the previous frame (rule of `in_mux`), so `stats_done` of a frame always comes before the next `frame_start`.
 - If the video stops in the middle of a frame, `frame_busy` stays 1. The host then writes `force_sleep` = 1 together with `soft_rst` = 1 to reach `SLEEP`.
-- In `VIDEO_DIRECT_STREAM` the host sends data at the chip clock, so it should change the speed level only in `SLEEP`.
+- In `VIDEO_DIRECT_STREAM` the host sends data at the chip clock. It should therefore select a fixed level in `SLEEP`, wait until the level is reached, and only then start; with the automatic level the clock changes shortly after the start. A drop of `cap_energy_ok` also changes the clock.
+- With a fixed level, the sleep time scales with the clock: the same period is eight times shorter at OPP3 than at OPP0.
+- There is no timeout for missing video. If the camera delivers no frames, the state stays in `OV_WATCH_LP` or `OV_CAPTURE_HP` until the host sets `force_sleep`.
+- Frames are counted in `OV_CAPTURE_HP` also while `cfg_force_stream` = 1, so clearing it may lead to `OV_WATCH_LP` at the end of the current frame.
+- If only `cfg_wake_irq_en` is used, an edge that comes before `all_off` = 1 is lost; the host or sensor must repeat it.
+- A drop of `vdd_ready` at a level already reached does not lower the speed.
 
 ### 7. Speed and Voltage Control
 

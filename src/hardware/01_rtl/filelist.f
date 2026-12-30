@@ -6,3 +6,4 @@ common/sync_2ff.v
 cru/csr/cdc_bridge/cdc_bridge.v
 cru/in_mux/in_mux.v
 cru/cru.v
+pmu/pmu_fsm/pmu_fsm.v
