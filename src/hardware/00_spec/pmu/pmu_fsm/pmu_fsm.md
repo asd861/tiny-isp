@@ -100,7 +100,7 @@ No arithmetic and no pipeline. Section 6 is the operating-state machine, section
 | `sleep_timer` | `WATCH_SCALE_W + 5` bits. Counts up by 1 per clock while the state is `SLEEP`, `cfg_force_sleep` = 0, `cfg_ov_mode` = 1 and `cfg_auto_wake_en` = 1, and holds its value while `timer_done`; otherwise it is set to 0 |
 | `timer_done` | `sleep_timer >= (cfg_watch_period_cfg + 1) * 2^WATCH_SCALE_W - 1` |
 | `wake` | (`cfg_auto_wake_en` and `timer_done`) or (`cfg_wake_irq_en` and a rising edge of the synchronized `wake_irq` in this clock) |
-| `frame_cnt` | 5 bits. Set to 0 at every state change and by `motion_hit`; otherwise +1 on `frame_start` while `otu_on` = 1, stopping at 31 |
+| `frame_cnt` | 5 bits. Set to 0 at every state change, by `motion_hit` and while `otu_on` = 0; otherwise +1 on `frame_start`, stopping at 31 |
 | `frame_busy` | 1 = the image part is inside a frame. In order of priority: `isp_on` = 0 clears it; `soft_rst_pulse` clears it; `frame_start` sets it; `stats_done` clears it |
 
 #### 6.2 State Transitions
@@ -116,9 +116,9 @@ In each clock the conditions of the current state are checked from top to bottom
 | `OV_WATCH_LP` | `cfg_force_sleep` = 1 | `SLEEP` |
 | | `cfg_force_stream` = 1, or `motion_hit` = 1 | `OV_CAPTURE_HP` |
 | | `patrol` = 1, `frame_start` = 1, `otu_on` = 1 and `frame_cnt` ≥ 2 | `SLEEP` |
-| `OV_CAPTURE_HP` | `cfg_force_sleep` = 1 and `frame_busy` = 0 | `SLEEP` |
-| | `cfg_force_stream` = 0, `motion_hit` = 0, `frame_cnt` ≥ `QUIET_FRAMES` and `frame_busy` = 0 | `OV_WATCH_LP` |
-| `VIDEO_DIRECT_STREAM` | `cfg_force_sleep` = 1 and `frame_busy` = 0 | `SLEEP` |
+| `OV_CAPTURE_HP` | `cfg_force_sleep` = 1, `frame_busy` = 0 and `frame_start` = 0 | `SLEEP` |
+| | `cfg_force_stream` = 0, `motion_hit` = 0, `frame_cnt` ≥ `QUIET_FRAMES`, `frame_busy` = 0 and `frame_start` = 0 | `OV_WATCH_LP` |
+| `VIDEO_DIRECT_STREAM` | `cfg_force_sleep` = 1, `frame_busy` = 0 and `frame_start` = 0 | `SLEEP` |
 
 ```mermaid
 stateDiagram-v2
@@ -138,6 +138,7 @@ stateDiagram-v2
 - A watch period ends at the third `frame_start`: the first ends a partly received frame, the second ends the reference frame, the third ends the compared frame. `motion_hit` of a frame comes before the next `frame_start`.
 - Because the timer starts from 0 on entry, a sleep lasts exactly `(cfg_watch_period_cfg + 1) × 2^WATCH_SCALE_W` clocks, or longer if the domains need more time to switch off.
 - `frame_start` comes at least 96 clocks after the last data of the previous frame (rule of `in_mux`), so `stats_done` of a frame always comes before the next `frame_start`.
+- A soft reset switches `otu_on` to 0 for a few clocks, which restarts the watch period, because the camera part has lost its reference frame.
 - If the video stops in the middle of a frame, `frame_busy` stays 1. The host then writes `force_sleep` = 1 together with `soft_rst` = 1 to reach `SLEEP`.
 - In `VIDEO_DIRECT_STREAM` the host sends data at the chip clock. It should therefore select a fixed level in `SLEEP`, wait until the level is reached, and only then start; with the automatic level the clock changes shortly after the start. A drop of `cap_energy_ok` also changes the clock.
 - With a fixed level, the sleep time scales with the clock: the same period is eight times shorter at OPP3 than at OPP0.

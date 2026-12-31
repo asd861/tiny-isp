@@ -88,10 +88,10 @@ module pmu_ref #(parameter int W = 20, parameter int S = 8, parameter int Q = 16
         else if (cfg_force_stream || motion_hit)                     nxt = CAPTURE;
         else if (patrol && frame_start && otu_on && frames >= 2)     nxt = SLEEP;
       CAPTURE:
-        if (cfg_force_sleep && !busy)                                nxt = SLEEP;
-        else if (!cfg_force_stream && !motion_hit && quiet && !busy) nxt = WATCH;
+        if (cfg_force_sleep && !busy && !frame_start)                nxt = SLEEP;
+        else if (!cfg_force_stream && !motion_hit && quiet && !busy && !frame_start) nxt = WATCH;
       VIDEO:
-        if (cfg_force_sleep && !busy)                                nxt = SLEEP;
+        if (cfg_force_sleep && !busy && !frame_start)                nxt = SLEEP;
     endcase
     // section 7
     if (!cfg_dvfs_auto_en) target = int'(cfg_force_opp_sel);
@@ -117,8 +117,8 @@ module pmu_ref #(parameter int W = 20, parameter int S = 8, parameter int Q = 16
         if (!timer_done) timer <= timer + 1;
       end else timer <= 0;
 
-      if (nxt != st || motion_hit)                    frames <= 0;
-      else if (frame_start && otu_on && frames < 31)  frames <= frames + 1;
+      if (nxt != st || motion_hit || !otu_on)         frames <= 0;
+      else if (frame_start && frames < 31)            frames <= frames + 1;
 
       if (!isp_on || soft_rst_pulse) busy <= 1'b0;
       else if (frame_start)          busy <= 1'b1;
@@ -504,8 +504,8 @@ module tb_pmu_fsm;
         if (!bz) sd();
         i.fsleep = fsl; i.ov = ov; i.fstream = fst; i.awake = aw; i.irqen = aw & ov; i.mot = mo;
         i.fs = f; i.sd = dn; i.srst = sr; m_isp_on = on; m_otu_on = on;
-        e[1] = ~(fsl & ~bz) & ~(~fst & ~mo & (fc >= Q) & ~bz);
-        e[0] = ~(fsl & ~bz) &  (~fst & ~mo & (fc >= Q) & ~bz);
+        e[1] = ~(fsl & ~bz & ~f) & ~(~fst & ~mo & (fc >= Q) & ~bz & ~f);
+        e[0] = ~(fsl & ~bz & ~f) &  (~fst & ~mo & (fc >= Q) & ~bz & ~f);
         tick();
         exp_st($sformatf("CAPTURE frames=%0d {force_sleep,ov,stream,auto,motion,fs,sd,srst,on,busy}=%b", fc, 10'(c)), e);
         n_combo++;
@@ -527,7 +527,7 @@ module tb_pmu_fsm;
         i.fs = f; i.sd = dn; i.srst = sr; m_isp_on = on;
         tick();
         exp_st($sformatf("VIDEO {force_sleep,ov,stream,auto,motion,fs,sd,srst,on,busy}=%b", 10'(c)),
-               (fsl && !bz) ? 2'd0 : 2'd3);
+               (fsl && !bz && !f) ? 2'd0 : 2'd3);
         n_combo++;
       end
   endtask
@@ -726,7 +726,13 @@ module tb_pmu_fsm;
     end
     go(2'd1); i.awake = 1'b1; fs(2); m_otu_on = 1'b0;
     fs(3); exp_st("third frame needs otu_on", 2'd1);
-    m_otu_on = 1'b1; fs(); exp_st("third frame with otu_on", 2'd0);
+    m_otu_on = 1'b1;                          // the camera part was off: three new frames are needed
+    fs(); exp_st("first frame after otu_on returned", 2'd1);
+    fs(); exp_st("second frame after otu_on returned", 2'd1);
+    fs(); exp_st("third frame after otu_on returned", 2'd0);
+    go(2'd1); i.awake = 1'b1; fs(2); m_otu_on = 1'b0; tick(); m_otu_on = 1'b1;
+    fs(2); exp_st("one clock without otu_on restarts the count", 2'd1);
+    fs(); exp_st("third frame", 2'd0);
 
     start_test("watch period without patrol does not end; patrol switched on later");
     go(2'd1); repeat (40) begin fs(); exp_hold("no patrol", 2); end

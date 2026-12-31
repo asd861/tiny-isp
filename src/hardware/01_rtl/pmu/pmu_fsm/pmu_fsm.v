@@ -125,10 +125,12 @@ module pmu_fsm #(
     // Operating state; the first true condition wins (spec section 6.2)
     // ------------------------------------------------------------------
     reg  [1:0] next_state;
-    reg  [4:0] frame_cnt;           // frames since state change or motion
+    reg  [4:0] frame_cnt;           // frames since state change, motion or OTU start
     reg        frame_busy;          // the image part is inside a frame
 
     wire all_off = otu_off && isp_off;
+    // Also not in the clock in which a new frame starts, so no frame is cut.
+    wire frame_idle = !frame_busy && !frame_start;
     wire patrol  = cfg_auto_wake_en || cfg_wake_irq_en;
     wire wake    = (cfg_auto_wake_en && timer_done) ||
                    (cfg_wake_irq_en  && wake_irq_rise);
@@ -155,14 +157,14 @@ module pmu_fsm #(
                     next_state = SLEEP;     // third frame_start, no motion
 
             OV_CAPTURE_HP:
-                if (cfg_force_sleep && !frame_busy)
+                if (cfg_force_sleep && frame_idle)
                     next_state = SLEEP;
                 else if (!cfg_force_stream && !motion_hit &&
-                         (frame_cnt >= QUIET_MIN) && !frame_busy)
+                         (frame_cnt >= QUIET_MIN) && frame_idle)
                     next_state = OV_WATCH_LP;
 
             VIDEO_DIRECT_STREAM:
-                if (cfg_force_sleep && !frame_busy)
+                if (cfg_force_sleep && frame_idle)
                     next_state = SLEEP;
 
             default:
@@ -184,9 +186,9 @@ module pmu_fsm #(
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n)
             frame_cnt <= 5'd0;
-        else if ((next_state != cur_state) || motion_hit)
+        else if ((next_state != cur_state) || motion_hit || !otu_on)
             frame_cnt <= 5'd0;
-        else if (frame_start && otu_on && (frame_cnt != 5'd31))
+        else if (frame_start && (frame_cnt != 5'd31))
             frame_cnt <= frame_cnt + 5'd1;
     end
 

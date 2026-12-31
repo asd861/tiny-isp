@@ -520,11 +520,11 @@ module fsm_ref #(parameter int W = 2, parameter int S = 2, parameter int Q = 4) 
       2'd1: if (fsleep) nxt = 2'd0;
             else if (fstream || mot) nxt = 2'd2;
             else if (patrol && fs && otu_on && frames >= 2) nxt = 2'd0;
-      2'd2: if (!busy) begin
+      2'd2: if (!busy && !fs) begin
               if (fsleep) nxt = 2'd0;
               else if (!fstream && !mot && frames >= Q) nxt = 2'd1;
             end
-      2'd3: if (fsleep && !busy) nxt = 2'd0;
+      2'd3: if (fsleep && !busy && !fs) nxt = 2'd0;
     endcase
     target = !dvfs ? sel : (state == 2'd0) ? 2'd0 : (state == 2'd1) ? 2'd1 : 2'd3;
     if (!cap_h[1] && target > 2'd1) target = 2'd1;
@@ -538,8 +538,8 @@ module fsm_ref #(parameter int W = 2, parameter int S = 2, parameter int Q = 4) 
       vdd_h <= {vdd_h[0], vdd}; cap_h <= {cap_h[0], cap}; irq_h <= {irq_h[1:0], irq};
       if (state == 2'd0 && !fsleep && ov && awake) begin if (!done) timer <= timer + 1; end
       else timer <= 0;
-      if (nxt != state || mot)                 frames <= 0;
-      else if (fs && otu_on && frames < 31)    frames <= frames + 1;
+      if (nxt != state || mot || !otu_on)      frames <= 0;
+      else if (fs && frames < 31)              frames <= frames + 1;
       busy <= (!isp_on || srst) ? 1'b0 : fs ? 1'b1 : sd ? 1'b0 : busy;
       settle <= 0;
       if (target < opp)                  opp <= target;
@@ -624,7 +624,10 @@ module pair_env import tb_pkg::*; #(parameter int PW = 15) ();
       end
       if (vi_1[1] && !vi[1] && in_frame_1) begin // ISP disconnected inside a frame
         if (srst_1) n_escape++;                  // soft reset by the host
-        else if (st_2[1] && !st_1[1] && fs_2 && !in_frame_2) n_first++; // started in the last clock
+        else if (st_2[1] && !st_1[1] && fs_2 && !in_frame_2) begin      // started in the last clock
+          n_first++;
+          fail("frame cut that started in the clock of the state change", 1, 0);
+        end
         else fail("ISP outputs disconnected inside a frame", 1, 0);
       end
       if (vi_1[5] && !vi[5] && in_frame_1) fail("ISP power removed inside a frame", 1, 0);
@@ -861,12 +864,14 @@ module pair_env import tb_pkg::*; #(parameter int PW = 15) ();
         sd = 1'b1; step("stats_done", s, lo(s, 4), li(s, 4));
         for (int c = 0; c <= 6; c++) step("after the frame", SLEEP, lo(s, dn(4, c)), li(s, dn(4, c)));
       end
-      // frame_start in the clock in which the state leaves: the state does not wait for it
+      // frame_start in the clock in which the state could leave: the frame is still completed
       goto_state(s);
       fsleep = 1'b1; fs = 1'b1;
-      for (int c = 0; c <= 6; c++) step("frame_start too late", SLEEP, lo(s, dn(4, c)), li(s, dn(4, c)));
+      step("frame_start in the last clock", s, lo(s, 4), li(s, 4));
+      repeat (20) step("that frame is processed", s, lo(s, 4), li(s, 4));
+      sd = 1'b1; step("its stats_done", s, lo(s, 4), li(s, 4));
+      for (int c = 0; c <= 6; c++) step("after that frame", SLEEP, lo(s, dn(4, c)), li(s, dn(4, c)));
     end
-    chk("the late frame_start was seen by the property", n_first >= 2, 1);
   endtask
 
   task automatic t_patrol();
@@ -910,15 +915,18 @@ module pair_env import tb_pkg::*; #(parameter int PW = 15) ();
     step("SLEEP to CAPTURE", CAPT, 1, 1);
     chk("cur_vid rises in the clock of both pwr_en", vid, 2'd3);
     $display("INFO  review: SLEEP to CAPTURE closes both power switches in the clock in which cur_vid rises from 0 to 3");
-    // soft reset in WATCH after two frames: frame_cnt is kept, the reference frame is not
+    // soft reset in WATCH after two frames: the watch period starts again with three frames
     goto_state(WATCH);
     awake = 1'b1; per = 5'd31;
     fs = 1'b1; tick(); repeat (15) tick();
     fs = 1'b1; tick(); repeat (5) tick();
     srst = 1'b1; tick(); repeat (9) tick();
     see("after soft reset", WATCH, 4, 0);
-    fs = 1'b1; step("sleep without a full compared frame", SLEEP, 4, 0);
-    $display("INFO  review: soft reset in WATCH keeps frame_cnt, so patrol sleeps at the next frame_start");
+    fs = 1'b1; step("first frame after soft reset", WATCH, 4, 0);
+    repeat (5) step("between frames", WATCH, 4, 0);
+    fs = 1'b1; step("second frame after soft reset", WATCH, 4, 0);
+    repeat (5) step("between frames", WATCH, 4, 0);
+    fs = 1'b1; step("third frame after soft reset", SLEEP, 4, 0);
   endtask
 
   // ---------------------------------------------------------------- random traffic
