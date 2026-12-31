@@ -1110,6 +1110,19 @@
         <span class="mono" id="pins-range-lbl">Clocks 0..63</span>
       </div>
     </div>
+    <div class="card-body" id="otu-motion" hidden>
+      <div class="card-hd">
+        <div class="card-title">OTU motion guard</div>
+        <div class="card-sub">Traced frames only &middot; threshold 4 gray levels &middot; up to 8 &times; 8 samples per quadrant</div>
+      </div>
+      <div class="tbl-wrap">
+        <table aria-label="Sampled quadrant mean brightness and motion requests by input format">
+          <thead><tr><th>Frame</th><th>DVP input</th><th>Top left</th><th>Top right</th>
+            <th>Bottom left</th><th>Bottom right</th><th>Max |change|</th><th>Motion</th></tr></thead>
+          <tbody id="otu-motion-rows" class="mono"></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
   <!-- 5. Verification Dashboard -->
@@ -1121,7 +1134,7 @@
     <div class="card-body">
       <div class="verify-grid">
         <div>
-          <div style="font-weight:700;font-size:12px;margin-bottom:6px;color:#cbd5e1;">Self-Checks (a&ndash;g)</div>
+          <div style="font-weight:700;font-size:12px;margin-bottom:6px;color:#cbd5e1;">Self-Checks</div>
           <div class="tbl-wrap">
             <table>
               <thead>
@@ -2965,6 +2978,29 @@ window.DEMO = /*__DEMO_JSON__*/null;
     });
   }
 
+  function renderOtu() {
+    var sc = curScene(), otu = sc.otu || {};
+    var tbody = document.getElementById("otu-motion-rows");
+    tbody.textContent = "";
+    for (var i = 0; i < sc.trace_frames; i++) {
+      ["RGB565", "GRAY8"].forEach(function (fmt) {
+        var record = otu[fmt] && otu[fmt][i];
+        if (!record) return;
+        var row = tbody.insertRow();
+        row.insertCell().textContent = i;
+        row.insertCell().textContent = fmt;
+        record.signature.forEach(function (value) {
+          row.insertCell().textContent = value / 16;
+        });
+        row.insertCell().textContent = record.max_delta == null ? "—" : record.max_delta / 16;
+        var result = row.insertCell();
+        result.textContent = i === 0 ? "Reference" : (record.motion_hit ? "Wake" : "Quiet");
+        if (record.motion_hit) result.style.color = "#86efac";
+      });
+    }
+    document.getElementById("otu-motion").hidden = !tbody.rows.length;
+  }
+
   function renderAll() {
     syncControls();
     buildViewportDom();
@@ -2973,6 +3009,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
     renderHistogram();
     renderInspector();
     renderPins();
+    renderOtu();
     renderVerification();
     renderPipeBeats();
   }
@@ -3012,6 +3049,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
   renderToneCurve();
   renderInspector();
   renderPins();
+  renderOtu();
   renderVerification();
   renderPipeBeats();
 

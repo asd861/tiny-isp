@@ -8,7 +8,7 @@
 | :---- | :---- |
 | `ui/__init__.py` | Package exports (`build_ui`, `run_demo`) |
 | `ui/__main__.py` | CLI entry point enabling `python3 -m ui [...]` |
-| `ui/run_demo.py` | Runs the bridge reference, Stage 0 unpacker, BLC/DPC, WB, 3A statistics and gamma, writes traces, statistics, sprites, GIFs and a verification report, optionally serves `out/` over HTTP |
+| `ui/run_demo.py` | Runs the bridge reference, OTU receiver and motion guard, Stage 0 unpacker, BLC/DPC, WB, 3A statistics and gamma, writes traces, statistics, sprites, GIFs and a verification report, optionally serves `out/` over HTTP |
 | `ui/build_ui.py` | Packs sprites (base64 PNG), frame-0 `.axis` tap streams, 4×64 LUTs, SHA-256 manifest, and checks into `window.DEMO` inside `template.html` |
 | `ui/template.html` | Dark-theme offline single-file HTML/CSS/JS viewer (zero CDN or external network dependencies) |
 | `ui/spec.md` | This specification |
@@ -84,12 +84,16 @@ Every run checks the following properties per scene.
 - `(f)` Frame-0 `process_stream` (LUT16) output equals per-pixel `process_pixel` formula.
 - `(g)` Hardware split run leaves every pixel with `x < split_x` completely unchanged.
 - `(h)` The 4-bit chip-pin streams (`pins_in_rgb565.nib`, `pins_in_gray8.nib`, camera-like DVP timing with random stalls) read back from disk decode to the expected beats: RGB565 pins equal the stage-0 beats; GRAY8 pins equal `gray8_to565(BT.601 Y)`.
+- `(i)` Replay both saved pin traces through [the OTU receiver](../submodules/otu_dvp_rx/spec.md) using six `clk_opp` cycles per sample with the rising edge at offset 3. Verify pixels, frame and line markers and read back `otu_rgb565.axis/.memh` and `otu_gray8.axis/.memh`. The same traces feed the direct unpacker at one clock per tuple. The writer pads only frame boundaries to leave at least 96 clocks from the previous frame’s final active nibble to the next VSYNC active edge on both paths. Each complete VSYNC level lasts at least two clocks. See the [CRU input rules](../../hardware/00_spec/cru/in_mux/in_mux.md).
+- `(j)` Check [the motion guard](../submodules/otu_motion_guard/spec.md) independently for RGB565 and Gray8. The first frame seeds the reference. On each subsequent frame, any absolute difference of at least 64 Q8.4 codes (four gray levels at the default threshold) must produce a wake request.
 
 ### 5.1 4-bit Chip-Pin Stream Panel
 
 Panel **P** shows up to 3000 pin clocks of frame 0 from `pins_in_rgb565.nib` or `pins_in_gray8.nib`. The clock is a sampling guide. Each HREF-active clock supplies four bits. Use the single-clock controls to inspect **ASSEMBLY** during active samples and gaps. **NIBBLES** shows the whole group with the current digit in brackets. **GOLDEN RGB565** and the SOF/EOL labels come from the matching `stage0_in_unpack_*.axis` file for completed groups. An older report without that file displays a preview.
 
 The format buttons change only this inspector. The full-color pipeline uses the [Stage 0](../submodules/spu_in_unpack/spec.md) RGB565 output, checked against the original bridge trace. The separate split run passes packed video through the OTU input at `SPLIT_X = width / 4` and bypasses processing on the left half. Gray8 output can be viewed in `stage0_in_unpack_gray8.gif`. Only the requested trace frames are saved as numeric data.
+
+The OTU motion table below the waveform shows both input formats for the requested trace frames. The report and offline viewer use `scenes[].otu.RGB565` and `scenes[].otu.GRAY8`. Each row contains `signature` (top left, top right, bottom left and bottom right), `max_delta` (null on the first frame) and `motion_hit`. The table divides the Q8.4 codes by 16 to display gray levels.
 
 ### 5.2 3A frame statistics
 

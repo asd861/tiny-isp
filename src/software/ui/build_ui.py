@@ -213,6 +213,7 @@ def build_demo_html(out_dir, template_path=None, html_path=None, report=None):
             "split_sprite": _file_to_data_uri(split_sprite_path, "image/png"),
             "pins": _pin_view(out_dir, s_meta, "RGB565"),
             "pins_gray8": _pin_view(out_dir, s_meta, "GRAY8"),
+            "otu": s_meta.get("otu", {}),
             "taps": {
                 "bridge": bridge_tap,
                 "blc_dpc": blc_tap,

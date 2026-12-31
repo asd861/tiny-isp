@@ -5,6 +5,7 @@ Bit-exact Python **3.6.8** golden reference models for the `tiny-isp` Tiny Tapeo
 - Top-level architecture & spec index: [spec.md](spec.md)
 - General AXI4-Stream & trace format spec: [general/spec.md](general/spec.md)
 - UI harness & viewer spec: [ui/spec.md](ui/spec.md)
+- OTU camera and motion models: [DVP receiver](submodules/otu_dvp_rx/spec.md) and [motion guard](submodules/otu_motion_guard/spec.md)
 - Implemented ISP module spec: [submodules/spu_gamma_tone/spec.md](submodules/spu_gamma_tone/spec.md)
 - Hardware register map: [../../docs/register_map.md](../../docs/register_map.md)
 
@@ -32,11 +33,13 @@ src/software/
     ├── spu_sharpen_fx/         # [Spec Ready]  Stage 4 1x3 sharpen & FX (stub)
     ├── spu_in_unpack/          # [Spec Draft]  Stage 0 nibble unpack + split tag (stub)
     ├── spu_3a_stats/           # [Spec Draft]  Side-band 3A stats + Auto-AE (stub)
-    ├── otu_dvp_rx/             # [Spec Draft]  Camera 4-bit DVP oversampling RX (stub)
-    ├── otu_motion_guard/       # [Spec Draft]  48-bit 4-quadrant motion wake (stub)
+    ├── otu_dvp_rx/             # [Implemented] Camera 4-bit DVP oversampling RX
+    ├── otu_motion_guard/       # [Implemented] 48-bit motion signature and wake reference
     ├── opu_stream_pack/        # [Spec Draft]  1:1 symmetric 4-bit output packer (stub)
     └── opu_test_pat/           # [Spec Draft]  Color-bar bring-up test pattern (stub)
 ```
+
+The [DVP receiver](submodules/otu_dvp_rx/spec.md) and [motion guard](submodules/otu_motion_guard/spec.md) run in the shared `python3 -m ui` demo. It compares RGB565 and Gray8 camera input against the expected pixels and checks the motion signatures.
 
 ## Python Environment
 

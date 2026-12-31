@@ -16,8 +16,6 @@ _SW_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 
 _PLANNED_SUBMODULES = [
     ("submodules.spu_sharpen_fx", "process_stream", ([], 4)),
-    ("submodules.otu_dvp_rx", "dvp_to_beats", ([], 4, 2)),
-    ("submodules.otu_motion_guard", "compute_quadrant_signature", ([], 4, 2)),
     ("submodules.opu_stream_pack", "pack_stream", ([],)),
     ("submodules.opu_test_pat", "generate_color_bars", ()),
 ]
@@ -35,6 +33,8 @@ class TestProjectStructureAndUI(unittest.TestCase):
             os.path.join(_SW_ROOT, "submodules", "spu_wb_gain", "spec.md"),
             os.path.join(_SW_ROOT, "submodules", "spu_3a_stats", "spec.md"),
             os.path.join(_SW_ROOT, "submodules", "spu_pipeline", "spec.md"),
+            os.path.join(_SW_ROOT, "submodules", "otu_dvp_rx", "spec.md"),
+            os.path.join(_SW_ROOT, "submodules", "otu_motion_guard", "spec.md"),
         ]
         for mod_name, _, _ in _PLANNED_SUBMODULES:
             short = mod_name.split(".")[-1]
@@ -64,7 +64,37 @@ class TestProjectStructureAndUI(unittest.TestCase):
                 check["id"] for check in report["checks"] if check["pass"]))
             for fmt in ("RGB565", "GRAY8"):
                 path = os.path.join(folder, scene["pins"][fmt]["file"])
-                expected = nibble.nibbles_to_beats(nibble.read_nibble_trace(path), 16, 8, fmt)
+                pins = nibble.read_nibble_trace(path)
+                expected = nibble.nibbles_to_beats(pins, 16, 8, fmt)
+                # Check both interpretations of the same saved tuples. In
+                # camera mode VSYNC changes at sample start, PCLK rises at +3.
+                last_data = last_edge = previous_sync = None
+                starts = 0
+                for i, (_, href, vsync) in enumerate(pins):
+                    if vsync != previous_sync:
+                        if last_edge is not None:
+                            self.assertGreaterEqual(i - last_edge, 2)
+                        if vsync:
+                            starts += 1
+                            if last_data is not None:
+                                self.assertGreaterEqual(i - last_data, 96)
+                                self.assertGreaterEqual(6 * (i - last_data) - 3, 96)
+                        previous_sync, last_edge = vsync, i
+                    if href:
+                        self.assertFalse(vsync)
+                        last_data = i
+                self.assertEqual(starts, 2)
+                otu = os.path.join(folder, scene["name"], "otu_" + fmt.lower())
+                self.assertEqual(axis.read_memh(otu + ".memh"), expected)
+                self.assertEqual(axis.read_trace(otu + ".axis")[0], expected)
+                motion = scene["otu"][fmt]
+                self.assertEqual(len(motion), scene["trace_frames"])
+                self.assertFalse(motion[0]["motion_hit"])
+                self.assertIsNone(motion[0]["max_delta"])
+                self.assertEqual(len(motion[0]["signature"]), 4)
+                for check in ("i_rx_", "j_guard_"):
+                    self.assertTrue(any(c["id"] == check + fmt.lower() and c["pass"]
+                                        for c in report["checks"]))
                 stem = os.path.join(folder, scene["name"], "stage0_in_unpack_" + fmt.lower())
                 self.assertEqual(axis.read_memh(stem + ".memh"), expected)
                 self.assertEqual(axis.read_trace(stem + ".axis")[0], expected)
@@ -190,6 +220,9 @@ class TestProjectStructureAndUI(unittest.TestCase):
             self.assertEqual(html.count("http://"), 0)
             self.assertEqual(html.count("https://"), 0)
             self.assertIn("window.DEMO", html)
+            self.assertIn('id="otu-motion-rows"', html)
+            demo, _ = json.JSONDecoder().raw_decode(html.split("window.DEMO = ", 1)[1])
+            self.assertEqual(demo["scenes"][0]["otu"], report["scenes"][0]["otu"])
             self.assertIn("stage2_wb_gain.axis", html)
             self.assertIn('id="js-errors"', html)
             self.assertIn("dataset.ready", html)

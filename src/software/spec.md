@@ -40,8 +40,8 @@ Every component lives in its own folder with its own `spec.md`, Python package, 
 | `submodules/spu_sharpen_fx/` | `SPU` Stage 4 | **Spec Ready** | [spu_sharpen_fx/spec.md](submodules/spu_sharpen_fx/spec.md) | 1×3 high-pass sharpening with coring, edge outline, grayscale, night-vision green (stub) |
 | `submodules/spu_in_unpack/` | `SPU` Stage 0 | **Spec Draft** | [spu_in_unpack/spec.md](submodules/spu_in_unpack/spec.md) | 4-bit RGB565 / Gray8 nibble unpacking, `col_cnt`/`row_cnt`, `is_left_raw` generation (stub) |
 | `submodules/spu_3a_stats/` | `SPU` side-band | **Spec Draft** | [spu_3a_stats/spec.md](submodules/spu_3a_stats/spec.md) | 1/4-subsampled AE mean, clip counts, AWB channel means, hysteresis Auto-AE update (stub) |
-| `submodules/otu_dvp_rx/` | `OTU` front-end | **Spec Draft** | [otu_dvp_rx/spec.md](submodules/otu_dvp_rx/spec.md) | 2-FF `cam_pclk` oversampling DVP camera receiver to 16-bit AXI4-Stream (stub) |
-| `submodules/otu_motion_guard/` | `OTU` motion wake | **Spec Draft** | [otu_motion_guard/spec.md](submodules/otu_motion_guard/spec.md) | 48-bit (4×12-bit) quadrant luminance signature and motion wake trigger (stub) |
+| `submodules/otu_dvp_rx/` | `OTU` front-end | **Implemented** | [otu_dvp_rx/spec.md](submodules/otu_dvp_rx/spec.md) | 2-FF `cam_pclk` oversampling DVP camera receiver to 16-bit AXI4-Stream, polarity and spacing checks |
+| `submodules/otu_motion_guard/` | `OTU` motion wake | **Implemented** | [otu_motion_guard/spec.md](submodules/otu_motion_guard/spec.md) | 48-bit (4×12-bit) quadrant luminance signature and motion wake trigger with shift-normalized sample means |
 | `submodules/opu_stream_pack/` | `OPU` output | **Spec Draft** | [opu_stream_pack/spec.md](submodules/opu_stream_pack/spec.md) | 1:1 symmetric 4-bit nibble output packer and `opu_frame_done` pulse (stub) |
 | `submodules/opu_test_pat/` | `OPU` self-test | **Spec Draft** | [opu_test_pat/spec.md](submodules/opu_test_pat/spec.md) | Hardware color-bar bring-up test pattern generator (stub) |
 
@@ -73,6 +73,10 @@ When additional `submodules/spu_*` stages are implemented, they insert sequentia
 
 ---
 
+### OTU checks in the shared UI
+
+The [receiver](submodules/otu_dvp_rx/spec.md) and [guard](submodules/otu_motion_guard/spec.md) use the traced frames for both RGB565 and Gray8. The receiver converts raw PCLK samples into RGB565 beats. The guard consumes the same beats and reports frame-end motion separately. See the [motion specification](submodules/otu_motion_guard/spec.md).
+
 ## 4. Verification & DV Flow (Golden Traces → cocotb Scoreboard)
 
 1. **Generate golden traces & HTML UI** (from `src/software/`):
@@ -98,6 +102,8 @@ When additional `submodules/spu_*` stages are implemented, they insert sequentia
    - `(f)` Frame-0 `process_stream` (LUT16) output matches per-pixel `process_pixel` formula.
    - `(g)` Split-screen run leaves every pixel with `x < split_x` completely unchanged.
    - `(h)` 4-bit chip-pin streams (`pins_in_rgb565.nib`, `pins_in_gray8.nib`) decode back to the expected beats.
+   - `(i)` DVP decoding yields the expected pixels, markers and trace readback in both formats.
+   - `(j)` OTU signatures and frame-end requests agree with the default threshold and reference rules.
 
 ---
 

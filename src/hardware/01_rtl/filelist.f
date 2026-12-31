@@ -16,3 +16,6 @@ spu/spu_pipeline/spu_pipeline.v
 common/clk_gate.v
 pmu/pmu_clk_gen/pmu_clk_gen.v
 pmu/pmu.v
+otu/otu_dvp_rx/otu_dvp_rx.v
+otu/otu_motion_guard/otu_motion_guard.v
+otu/otu.v

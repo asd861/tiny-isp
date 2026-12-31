@@ -16,6 +16,8 @@ if _SW_ROOT not in sys.path:
     sys.path.insert(0, _SW_ROOT)
 
 from general import axis, bridge, nibble, video_io, scenes
+from submodules.otu_dvp_rx import dvp_to_beats
+from submodules.otu_motion_guard import compute_quadrant_signature, detect_motion
 from submodules.spu_gamma_tone import gamma_tone
 from submodules import spu_in_unpack, spu_blc_dpc, spu_wb_gain, spu_3a_stats
 from ui import build_ui
@@ -95,6 +97,66 @@ def _add_check(checks, scene_name, check_id, label, passed, detail):
         "pass": bool(passed),
         "detail": detail,
     })
+
+
+def _space_frames(pins):
+    """Pad only frame boundaries in the shared active-high pin trace.
+
+    Direct mode uses one clock per tuple. With 95 intervening idle tuples
+    the next VSYNC rises at least 96 clocks after the last active nibble.
+    The same trace also meets this limit on the slower camera path.
+    """
+    idle = None
+    for n, h, v in pins:
+        if v and idle is not None:
+            for _ in range(95 - idle):
+                yield 0, 0, 0
+            idle = None
+        elif h:
+            idle = 0
+        elif idle is not None:
+            idle += 1
+        yield n, h, v
+
+
+def _check_otu(name, pin_fmt, pins, expected, info, out_dir, manifest, checks):
+    """Check the camera receiver and motion guard on the saved pin trace."""
+    gray = int(pin_fmt == "GRAY8")
+    prefix = "otu_" + pin_fmt.lower()
+    path = os.path.join(out_dir, name, prefix)
+    # Rising PCLK edge at sample offset 3, one sample per six clk_opp cycles.
+    samples = ((n, h, v, p) for n, h, v in pins for p in (0, 0, 0, 1, 1, 1))
+    beats = dvp_to_beats(samples, info.width, info.height, fmt_gray8=gray)
+    errors = axis.compare_beats(expected, beats, info.width, info.height, max_report=3)
+    errors.extend(axis.check_video_stream(beats, info.width, info.height))
+    axis.write_trace(path + ".axis", beats, info, comments=("input=" + pin_fmt,), annotate=True)
+    axis.write_memh(path + ".memh", beats)
+    for ext in ("axis", "memh"):
+        _record_file(manifest, out_dir, path + "." + ext, ext, len(beats))
+    recovered, header = axis.read_trace(path + ".axis")
+    if header != info or recovered != beats or axis.read_memh(path + ".memh") != beats:
+        errors.append("OTU tap readback failed")
+    _add_check(checks, name, "i_rx_" + pin_fmt.lower(), "OTU DVP receiver " + pin_fmt,
+               not errors, "; ".join(errors[:2]) if errors else "{} exact beats".format(len(beats)))
+
+    motion = []
+    previous = None
+    ok = True
+    frame_size = info.width * info.height
+    for offset in range(0, len(beats), frame_size):
+        frame = beats[offset:offset + frame_size]
+        signature = compute_quadrant_signature(frame, info.width, info.height)
+        hit = detect_motion(previous, signature)
+        delta = None if previous is None else max(abs(a - b) for a, b in zip(previous, signature))
+        ok = ok and len(signature) == 4 and all(0 <= v <= 255 * 16 for v in signature)
+        ok = ok and hit == (delta is not None and delta >= 64)
+        motion.append({"signature": signature, "max_delta": delta, "motion_hit": hit})
+        previous = signature
+    ok = ok and len(motion) == info.frames
+    _add_check(checks, name, "j_guard_" + pin_fmt.lower(), "OTU motion guard " + pin_fmt,
+               ok, "{} frames, {} hits, threshold 4 gray levels".format(
+                   len(motion), sum(row["motion_hit"] for row in motion)))
+    return motion
 
 
 def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir, manifest, checks,
@@ -208,11 +270,12 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
     pin_timing = nibble.PinTiming(gap_prob=0.03, seed=7)
     trace_frames_list = frames[:trace_frames]
     pins_meta = {}
+    otu_meta = {}
     for pin_fmt in ("RGB565", "GRAY8"):
         pins = nibble.frames_to_nibbles(trace_frames_list, fmt=pin_fmt, timing=pin_timing)
         pins_path = os.path.join(sdir, "pins_in_{}.nib".format(pin_fmt.lower()))
         nibble.write_nibble_trace(
-            pins_path, pins,
+            pins_path, _space_frames(pins),
             comments=(
                 "scene={}".format(name),
                 "width={} height={} frames={} format={}".format(width, height, trace_frames, pin_fmt),
@@ -224,8 +287,8 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
         )
         _record_file(manifest, out_dir, pins_path, "nib", len(pins))
         gray = int(pin_fmt == "GRAY8")
-        dec = spu_in_unpack.process_stream(nibble.read_nibble_trace(pins_path), width, height,
-                                           fmt_gray8=gray)
+        pins = nibble.read_nibble_trace(pins_path)
+        dec = spu_in_unpack.process_stream(pins, width, height, fmt_gray8=gray)
         expected_pin_beats = nibble.frames_to_gray8_beats(trace_frames_list) if gray else in_trace_beats
         cmp_p = axis.compare_beats(expected_pin_beats, dec, width, height, max_report=3)
         active = sum(1 for (_n, h, _v) in pins if h)
@@ -234,6 +297,9 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
             "exact ({} beats from {} clocks, {} idle)".format(
                 len(expected_pin_beats), len(pins), len(pins) - active
             ) if not cmp_p else "; ".join(cmp_p[:2]),
+        )
+        otu_meta[pin_fmt] = _check_otu(
+            name, pin_fmt, pins, expected_pin_beats, trace_info, out_dir, manifest, checks,
         )
         pins_meta[pin_fmt] = {
             "file": "{}/{}".format(name, os.path.basename(pins_path)),
@@ -506,6 +572,7 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
         "total_beats": len(in_beats),
         "trace_beats": len(in_trace_beats),
         "pins": pins_meta,
+        "otu": otu_meta,
         "pin_timing": pin_timing.as_dict(),
         "elapsed_s": round(elapsed, 3),
     }

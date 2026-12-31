@@ -1,50 +1,28 @@
-# `otu_dvp_rx` Design Specification
+# `otu_dvp_rx` Python API
 
-> **Status:** Spec Draft (implementation stub in `dvp_rx.py`)  
-> **Hardware block:** `OTU` front-end (`PD_CAM_RX`, powered off in `VIDEO_DIRECT_STREAM` and `SLEEP`)  
-> **Registers:** `SYS_CTRL[0]=ov_mode`, `SYS_CTRL[1]=fmt_gray8` (`0x00`), `CAM_IF_CFG[4:0]` (`0x02`: `pclk_en`, `pclk_pol`, `href_pol`, `vsync_pol`, `nibble_lsb_first`).
+[Hardware specification](../../../hardware/00_spec/otu/otu_dvp_rx.md) · [CRU input timing](../../../hardware/00_spec/cru/in_mux/in_mux.md) · [Trace formats](../../general/spec.md)
 
-### File List
+## Receiver
 
-| File | Description |
-| :---- | :---- |
-| `otu_dvp_rx.v` | Planned RTL for 2-FF `cam_pclk` oversampling DVP receiver and AXI4-Stream packer |
-| `submodules/otu_dvp_rx/__init__.py` | Package exports (`STATUS = "planned"`, `dvp_to_beats`) |
-| `submodules/otu_dvp_rx/dvp_rx.py` | Golden-model API stub |
-| `submodules/otu_dvp_rx/spec.md` | This specification |
-| `submodules/otu_dvp_rx/tests/__init__.py` | Test package initializer |
-
-### 1. Functional Description
-
-This module receives a 4-bit parallel camera video interface (`HM01B0` native 4-bit Gray8 or externally muxed `OV7670` RGB565), safely detects camera pixel clock edges inside the chip's single clock domain without creating a separate clock tree, and emits a standard 16-bit AXI4-Stream Video feed for `otu_motion_guard` and `SPU`.
-
-- **Function 1 — Glitch-Free Edge Oversampling:** Uses 2-FF synchronization and edge detection on `cam_pclk` (requiring `f_pclk <= f_clk_otu / 5`).
-- **Function 2 — Configurable Polarities & Packing:** Supports selectable `pclk`/`href`/`vsync` polarities and MSB/LSB nibble order, assembling RGB565 (4 nibbles/pixel) or Gray8 (2 nibbles/pixel).
-- **Function 3 — AXI4-Stream Framing:** Generates clean `SOF` (`tuser[0]`) and `EOL` (`tlast`) markers for internal downstream blocks.
-
-### 2. Parameters and Interface Signals
-
-| Signal | Direction | Width | Description |
-| :---- | :---- | :---- | :---- |
-| `clk`, `rst_n` | input | 1 | `clk_opp` (gated for `PD_CAM_RX`) and reset |
-| `pix_in[3:0]`, `cam_href`, `cam_vsync`, `cam_pclk` | input | 7 | 4-bit DVP camera signals routed from `CRU` |
-| `cfg_cam_if[4:0]` | input | 5 | `CAM_IF_CFG` polarities, `pclk_en`, `nibble_lsb_first` |
-| `cfg_fmt_gray8` | input | 1 | `0`=RGB565, `1`=Gray8 |
-| `m_axis_tdata/tvalid/tready/tuser/tlast` | master | 16+2+1 | Internal RGB565 AXI4-Stream feeding `otu_motion_guard` and `SPU` |
-
-### 3. Input Data Layout
-
-- 4-bit synchronous DVP nibbles sampled on the configured edge of `cam_pclk` (or every `clk_opp` when `pclk_en=0`). Compatible with `general/nibble.py` provisional format.
-
-### 4. Output Data Layout
-
-- Internal 16-bit RGB565 AXI4-Stream Video (`tdata[15:0]`, `tuser[0]=SOF`, `tuser[1]=0`, `tlast=EOL`).
-
-### 5. Computation Process
-
-```mermaid
-flowchart LR
-    DVP["4-bit DVP Pins\npix_in, href, vsync, pclk"] --> SYNC["2-FF Oversample\n& Edge Detect\n(f_pclk <= f_clk/5)"]
-    SYNC --> ASM["Nibble Assembler\n(RGB565 4x / Gray8 2x)"]
-    ASM --> OUT["m_axis (RGB565)\n-> otu_motion_guard / SPU"]
+```python
+dvp_to_beats(dvp_samples, width, height, fmt_gray8=0, nibble_lsb_first=0)
 ```
+
+- `dvp_samples` supplies one `(pix4, href, vsync, pclk)` tuple per internal clock. The public API uses rising PCLK edges and active-high HREF and VSYNC. Leave at least five internal clocks between selected edges.
+- `width` and `height` count pixels. Each is a multiple of 4 from 4 through 1020. The receiver derives line ends from `width`. The RTL obtains the same value from `cfg_frame_w_div4` shifted left by two.
+- `fmt_gray8` selects two nibbles per pixel when set, otherwise four for RGB565. Set `nibble_lsb_first` for least significant nibble first.
+- The result is a list of accepted [Beat](../../general/axis.py) transactions in raster order. RGB565 pixels carry SOF in `tuser[0]`, zero in `tuser[1]` and EOL in `tlast`. Malformed samples and inconsistent frame geometry raise `ValueError`.
+
+Use full clock traces for timing verification. The OTU tests check that each complete VSYNC level lasts at least 2 internal clocks. The next active VSYNC edge must occur at least 96 internal clocks after the previous frame's last sampled nibble. The check observes VSYNC on every internal clock, even between selected PCLK edges. Delaying the next frame's first pixel cannot make an early sync pulse valid. The public transaction API also accepts compact fixtures. It has no extra timing arguments.
+
+## Command line
+
+Run from `src/software/`. The CLI reads a project `.nib` file, expands each pin sample to six clocks by default and writes an RGB565 `.axis` file. It reads frame geometry, format, nibble order and polarity from header comments when available. Unspecified settings default to 160 × 120, RGB565, MSB first and active-high control signals. Conflicting header and command-line settings or an inconsistent frame count are rejected.
+
+```sh
+python3 -m submodules.otu_dvp_rx run --in pins_in_rgb565.nib --out out/rx.axis
+python3 -m submodules.otu_dvp_rx run --in pins_in_gray8.nib --fmt GRAY8 --pclk-en 0 --out out/gray.axis
+python3 -m unittest submodules.otu_dvp_rx.tests.test_dvp_rx
+```
+
+Use `--width`, `--height`, `--fmt`, `--lsb-first` or `--msb-first` for untagged files. The switches `--pclk-en`, `--pclk-pol`, `--href-pol` and `--vsync-pol` accept 0 or 1. With `--pclk-en 0` each row is one internal clock.

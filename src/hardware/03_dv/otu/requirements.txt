@@ -1,0 +1,5 @@
+# Python 3.12 verification tools. Icarus Verilog and vvp must also be on PATH.
+Pillow>=10
+coverage==7.10.7
+pyslang==12.3.0
+yowasp-yosys==0.72.0.0.post1310

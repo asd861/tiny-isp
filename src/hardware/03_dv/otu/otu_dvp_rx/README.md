@@ -1,5 +1,5 @@
-# `otu_dvp_rx` — Verification
+# OTU DVP receiver verification
 
-> **Status:** Placeholder. Nothing is implemented in this folder yet.
+The [directed testbench](tb_otu_dvp_rx.sv) checks the [candidate receiver](../../../01_rtl/otu/otu_dvp_rx/otu_dvp_rx.v) under stalls, frame discard, VSYNC, recovery and reset. It uses a held output beat to check that pending data and markers remain stable under backpressure. The [combined bench](../tb_otu_random.sv) adds randomized camera and downstream timing with Python Golden expectations.
 
-Unit testbench for `01_rtl/otu/otu_dvp_rx`, checked against golden traces from `src/software/` where available.
+See the [OTU verification instructions](../README.md) for local runs and coverage definitions.
