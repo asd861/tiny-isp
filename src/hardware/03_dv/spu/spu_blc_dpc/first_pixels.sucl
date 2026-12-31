@@ -1,0 +1,40 @@
+# VCD timescale is 1ps. Red channel in decimal, RGB565 output in hex.
+variable_add tb_spu_blc_dpc.dut.clk
+variable_add tb_spu_blc_dpc.dut.in_fire
+variable_add tb_spu_blc_dpc.dut.red.pixel
+variable_add tb_spu_blc_dpc.dut.red.offset
+variable_add tb_spu_blc_dpc.dut.red.left
+variable_add tb_spu_blc_dpc.dut.red.center
+variable_add tb_spu_blc_dpc.dut.red.right
+variable_add tb_spu_blc_dpc.dut.red.hot
+variable_add tb_spu_blc_dpc.dut.red.result
+variable_add tb_spu_blc_dpc.dut.red.threshold
+variable_add tb_spu_blc_dpc.dut.emit
+variable_add tb_spu_blc_dpc.dut.m_axis_tdata
+variable_add tb_spu_blc_dpc.dut.m_axis_tvalid
+variable_add tb_spu_blc_dpc.dut.m_axis_tready
+variable_add tb_spu_blc_dpc.dut.m_axis_tlast
+variable_add tb_spu_blc_dpc.dut.s_axis_tvalid
+variable_add tb_spu_blc_dpc.dut.s_axis_tready
+variable_add tb_spu_blc_dpc.dut.p1_eol
+item_focus c
+item_set_format Unsigned
+item_focus d
+item_set_format Unsigned
+item_focus e
+item_set_format Unsigned
+item_focus f
+item_set_format Unsigned
+item_focus g
+item_set_format Unsigned
+item_focus i
+item_set_format Unsigned
+item_focus j
+item_set_format Unsigned
+item_unfocus
+zoom_to 80000 330000
+marker_set_at 187497 B_store
+marker_set_at 229163 B_take
+marker_set_at 1229147 D_hold
+marker_set_at 1270813 D_take
+cursor_set 180000

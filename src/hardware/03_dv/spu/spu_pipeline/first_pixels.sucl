@@ -1,0 +1,30 @@
+# First 4x4 black OTU frame, times in ps. Sample valid + ready at the rising edge.
+variable_add tb_pipeline_limits.clk
+variable_add tb_pipeline_limits.s_valid
+variable_add tb_pipeline_limits.s_ready
+variable_add tb_pipeline_limits.src
+variable_add tb_pipeline_limits.dut.unpack_tvalid
+variable_add tb_pipeline_limits.dut.unpack_tready
+variable_add tb_pipeline_limits.dut.unpack_tdata
+variable_add tb_pipeline_limits.dut.blc_tvalid
+variable_add tb_pipeline_limits.dut.blc_tready
+variable_add tb_pipeline_limits.dut.blc_tdata
+variable_add tb_pipeline_limits.m_valid
+variable_add tb_pipeline_limits.m_ready
+variable_add tb_pipeline_limits.dst
+variable_add tb_pipeline_limits.dut.stats.n
+variable_add tb_pipeline_limits.frame_done
+variable_add tb_pipeline_limits.stats_done
+variable_add tb_pipeline_limits.mean_y
+variable_add tb_pipeline_limits.delta
+item_focus n
+item_set_format Unsigned
+item_focus q
+item_set_format Unsigned
+item_unfocus
+zoom_to 2790000 6230000
+marker_set_at 2895787 OTU
+marker_set_at 3062451 WB
+marker_set_at 3770773 C0
+marker_set_at 6104069 C56
+cursor_set 6084000

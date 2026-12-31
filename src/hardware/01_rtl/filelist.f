@@ -8,3 +8,8 @@ cru/in_mux/in_mux.v
 cru/cru.v
 pmu/pmu_fsm/pmu_fsm.v
 pmu/pmu_pwr_seq/pmu_pwr_seq.v
+spu/spu_in_unpack/spu_in_unpack.v
+spu/spu_blc_dpc/spu_blc_dpc.v
+spu/spu_wb_gain/spu_wb_gain.v
+spu/spu_3a_stats/spu_3a_stats.v
+spu/spu_pipeline/spu_pipeline.v

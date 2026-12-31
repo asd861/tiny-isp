@@ -3,6 +3,7 @@
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -358,6 +359,17 @@ class TestBridgeScenesVideoIOAndNibble(unittest.TestCase):
         with self.assertRaises(ValueError):
             video_io._resize_rgb(src, 8, 8, "zoom")
 
+    def test_ffprobe_next_to_ffmpeg_without_path(self):
+        extension = ".exe" if os.name == "nt" else ""
+        with tempfile.TemporaryDirectory() as folder:
+            ffmpeg = os.path.join(folder, "ffmpeg" + extension)
+            probe = os.path.join(folder, "ffprobe" + extension)
+            with open(probe, "wb"):
+                pass
+            os.chmod(probe, os.stat(probe).st_mode | stat.S_IXUSR)
+            with mock.patch.dict(os.environ, {"PATH": "", "TINYISP_FFPROBE": ""}):
+                self.assertEqual(video_io.find_ffprobe(ffmpeg), probe)
+
     def test_ffmpeg_backend_with_fake_tools(self):
         tmpdir = tempfile.mkdtemp(prefix="tinyisp_fakeff_")
         try:
@@ -376,7 +388,9 @@ class TestBridgeScenesVideoIOAndNibble(unittest.TestCase):
                     "out = sys.stdout.buffer\n"
                     "for f in range(min(n, 5)):\n"
                     "    out.write(bytes(((f * 40 + i) % 256) for i in range(8 * 4 * 3)))\n"
-                    "out.flush()\n".format(py)
+                    "out.flush()\n"
+                    "if args[args.index('-i')+1].endswith('partial.mp4'):\n"
+                    "    sys.exit(1)\n".format(py)
                 )
             for p in (fake_probe, fake_ffmpeg):
                 os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR)
@@ -385,7 +399,15 @@ class TestBridgeScenesVideoIOAndNibble(unittest.TestCase):
                 fh.write(b"not really mp4")
 
             env = {"TINYISP_FFMPEG": fake_ffmpeg, "TINYISP_FFPROBE": fake_probe}
-            with mock.patch.dict(os.environ, env):
+            # Windows cannot execute the fixture scripts via a Unix shebang.
+            # Use the real interpreter and keep the subprocess/pipe checks intact.
+            popen = subprocess.Popen
+
+            def launch_fixture(cmd, **kwargs):
+                self.assertIn(cmd[0], (fake_probe, fake_ffmpeg))
+                return popen([py] + cmd, **kwargs)
+
+            with mock.patch.dict(os.environ, env), mock.patch.object(subprocess, "Popen", launch_fixture):
                 frames = video_io.load_video(clip, width=8, height=4, max_frames=3)
                 self.assertEqual(len(frames), 3)
                 for f, frame in enumerate(frames):
@@ -393,6 +415,11 @@ class TestBridgeScenesVideoIOAndNibble(unittest.TestCase):
                     self.assertEqual(frame.tobytes(), bytes(((f * 40 + i) % 256) for i in range(96)))
                 all_frames = video_io.load_video(clip, width=8, height=4, max_frames=None)
                 self.assertEqual(len(all_frames), 5)
+                # Even complete frames before a decoder failure are not a valid clip.
+                partial = os.path.join(tmpdir, "partial.mp4")
+                shutil.copyfile(clip, partial)
+                with self.assertRaisesRegex(ValueError, "ffmpeg failed"):
+                    video_io.load_video(partial, width=8, height=4, max_frames=None)
 
             with mock.patch.dict(os.environ, {"TINYISP_FFMPEG": os.path.join(tmpdir, "missing")}):
                 with self.assertRaises(ValueError):
@@ -403,7 +430,6 @@ class TestBridgeScenesVideoIOAndNibble(unittest.TestCase):
     @unittest.skipUnless(video_io.find_ffmpeg() and video_io.find_ffprobe(video_io.find_ffmpeg()),
                          "real ffmpeg/ffprobe not installed")
     def test_ffmpeg_backend_real_mp4(self):
-        import subprocess
         tmpdir = tempfile.mkdtemp(prefix="tinyisp_realff_")
         try:
             clip = os.path.join(tmpdir, "testsrc.mp4")

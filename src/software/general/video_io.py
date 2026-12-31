@@ -291,7 +291,8 @@ def _which_executable(env_var, name, sibling_of=None):
     if found:
         return found
     if sibling_of:
-        candidate = os.path.join(os.path.dirname(sibling_of), name)
+        filename = name + ".exe" if os.name == "nt" else name
+        candidate = os.path.join(os.path.dirname(sibling_of), filename)
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     return None
@@ -382,7 +383,7 @@ def _load_ffmpeg(path, width, height, max_frames, fit="crop"):
         err_fh.seek(0)
         err_text = err_fh.read().decode("utf-8", errors="replace").strip()
 
-    if returncode != 0 and not frames:
+    if returncode != 0:
         raise ValueError("ffmpeg failed to decode {!r}: {}".format(path, err_text))
     if not frames:
         raise ValueError("ffmpeg decoded no frames from {!r}".format(path))

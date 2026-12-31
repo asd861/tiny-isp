@@ -69,10 +69,20 @@ def _pack_frame0_tap_from_axis(path, width, height):
 PINS_EMBED_CLOCKS = 3000  # first N pin clocks of frame 0 embedded for the 4-bit pin waveform
 
 
-def _pack_pins_from_nib(path, max_clocks=PINS_EMBED_CLOCKS):
+def _pack_pins_from_nib(path, max_clocks=PINS_EMBED_CLOCKS, vsync_pol=0):
     """Read the head of a .nib pin trace FROM DISK and pack it compactly for JS."""
     pins = nibble.read_nibble_trace(path)
     head = pins[:max_clocks]
+    # Small frames may fit multiple times in the clock budget. Keep frame 0 only.
+    seen_sync = was_active = False
+    for i, (_, _, vsync) in enumerate(head):
+        active = vsync != vsync_pol
+        if active and not was_active:
+            if seen_sync:
+                head = head[:i]
+                break
+            seen_sync = True
+        was_active = active
     return {
         "nib": "".join("{:X}".format(n & 0xF) for (n, _h, _v) in head),
         "href": "".join("1" if h else "0" for (_n, h, _v) in head),
@@ -82,8 +92,35 @@ def _pack_pins_from_nib(path, max_clocks=PINS_EMBED_CLOCKS):
     }
 
 
+def _pin_view(out_dir, scene, fmt):
+    meta = scene.get("pins", {}).get(fmt)
+    if not meta:
+        return None
+    timing = scene.get("pin_timing", {})
+    pins = _pack_pins_from_nib(os.path.join(out_dir, meta["file"]),
+                               vsync_pol=timing.get("vsync_pol", 0))
+    pins.update(file=meta["file"], fmt=fmt, nibble_lsb_first=0, timing=timing)
+    # Old reports contain only pin traces. Do not label a JS preview as Golden.
+    filename = "{}/stage0_in_unpack_{}.axis".format(scene["name"], fmt.lower())
+    path = os.path.join(out_dir, filename)
+    if os.path.isfile(path):
+        tap = _pack_frame0_tap_from_axis(path, scene["width"], scene["height"])
+        active = pins["href"].count("0" if timing.get("href_pol") else "1")
+        count = active // (2 if fmt == "GRAY8" else 4)
+        if count > tap["frame0_beats"]:
+            raise ValueError("Missing unpacked pixels for " + filename)
+        pins["unpack"] = {
+            "file": filename,
+            "tdata": tap["tdata"][:4 * count],
+            "tuser": tap["tuser"][:count],
+            "tlast": tap["tlast"][:count],
+        }
+    return pins
+
+
 def _default_scene_description(name):
     descs = {
+        "sensor_faults": "Synthetic sunset with a fixed black offset and isolated bright and dark pixels.",
         "night_street": "Dark streetlamp scene with shadow detail — ideal for Night Vision (sel 2).",
         "color_ramp": "Synthetic RGB gradients, gray wedge, and patches — ideal for sRGB (sel 1).",
         "sunset_ball": "Warm sunset sky and moving foreground sphere — ideal for High-Contrast S (sel 3).",
@@ -138,21 +175,25 @@ def build_demo_html(out_dir, template_path=None, html_path=None, report=None):
         bridge_tap = _pack_frame0_tap_from_axis(bridge_axis_path, width, height)
         bridge_tap["file"] = "{}/stage0_bridge_out.axis".format(name)
 
+        # Fall back to the preceding tap when loading older reports.
+        blc_tap = bridge_tap
+        if "blc_dpc" in s_meta:
+            blc_tap = _pack_frame0_tap_from_axis(os.path.join(sdir, "stage1_blc_dpc.axis"), width, height)
+            blc_tap["file"] = "{}/stage1_blc_dpc.axis".format(name)
+        wb_tap = blc_tap
+        if "wb_gain" in s_meta:
+            wb_tap = _pack_frame0_tap_from_axis(os.path.join(sdir, "stage2_wb_gain.axis"), width, height)
+            wb_tap["file"] = "{}/stage2_wb_gain.axis".format(name)
+
         split_axis_path = os.path.join(sdir, "split_gamma_sel{}.axis".format(rec_sel))
         split_tap = _pack_frame0_tap_from_axis(split_axis_path, width, height)
         split_tap["file"] = "{}/split_gamma_sel{}.axis".format(name, rec_sel)
 
-        # Ensure file manifest entries have sha256 if caller didn't populate
-        pins_payload = None
-        pins_meta = s_meta.get("pins", {}).get("RGB565")
-        if pins_meta:
-            pins_payload = _pack_pins_from_nib(os.path.join(out_dir, pins_meta["file"]))
-            pins_payload.update({
-                "file": pins_meta["file"],
-                "fmt": "RGB565",
-                "nibble_lsb_first": 0,
-                "timing": s_meta.get("pin_timing", {}),
-            })
+        stats_3a = None
+        if s_meta.get("stats_file"):
+            with open(os.path.join(out_dir, s_meta["stats_file"]), encoding="utf-8") as f:
+                stats_3a = json.load(f)
+
         scenes_payload.append({
             "name": name,
             "label": _default_scene_label(name),
@@ -163,13 +204,19 @@ def build_demo_html(out_dir, template_path=None, html_path=None, report=None):
             "trace_frames": int(s_meta["trace_frames"]),
             "split_x": int(s_meta["split_x"]),
             "recommended_curve": rec_sel,
+            "blc_dpc": s_meta.get("blc_dpc", {"en_blc": 0, "en_dpc": 0, "blc_offset": 0, "dpc_thresh": 6}),
+            "wb_gain": s_meta.get("wb_gain", [4, 4, 4]),
+            "stats_3a": stats_3a,
             "source": s_meta.get("source", "synthetic"),
             "input_sprite": _file_to_data_uri(input_sprite_path, "image/png"),
             "output_sprites": output_sprites,
             "split_sprite": _file_to_data_uri(split_sprite_path, "image/png"),
-            "pins": pins_payload,
+            "pins": _pin_view(out_dir, s_meta, "RGB565"),
+            "pins_gray8": _pin_view(out_dir, s_meta, "GRAY8"),
             "taps": {
                 "bridge": bridge_tap,
+                "blc_dpc": blc_tap,
+                "wb": wb_tap,
                 "gamma": gamma_taps,
                 "split": split_tap,
             },
@@ -182,7 +229,7 @@ def build_demo_html(out_dir, template_path=None, html_path=None, report=None):
         luts6[str(sel)] = list(gamma_tone.build_lut6(sel))
 
     demo_obj = {
-        "title": "tiny-isp Interactive AXI4-Stream & Gamma Demo",
+        "title": "tiny-isp Interactive AXI4-Stream, BLC/DPC, White Balance & Gamma Demo",
         "chip": "tt_um_asd861_tiny_isp",
         "format": "RGB565",
         "curves": curves,

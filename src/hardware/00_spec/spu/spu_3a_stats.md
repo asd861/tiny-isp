@@ -1,126 +1,408 @@
 # `spu_3a_stats` Design Specification
 
-> **Block:** `SPU` side-band (power domain `PD_ISP`; results latched in always-on `CRU`) · **Status:** golden model implemented, RTL planned
-> **Golden model:** `src/software/submodules/spu_3a_stats/stats_3a.py`
+> **模块级验证** · SPU 白平衡输出旁路 · 电源域 `PD_ISP` · 已实现 Python Golden 和 RTL，已完成 Icarus 模块仿真与 WB 闭环对照，尚未集成进芯片顶层。
+>
+> **系统要求** · 连续输入时每拍可观察 1 个像素，不阻塞视频流，不用乘法器或行缓存。`opu_frame_done` 后至多 64 个 `clk_opp` 周期内完成统计，关电前由常开域锁存结果。
+>
+> **实测接口时序** · 用行列奇偶位选点，帧尾复用一个移位减法器。第 55 个上升沿后给出结果，第 56 个上升沿测试平台模拟常开域锁存。真实常开域和电源控制待联调。
 
 ### File List
 
 | File | Description |
-| :---- | :---- |
-| `01_rtl/spu/spu_3a_stats/spu_3a_stats.v` | (planned) Side-band of `SPU`: frame statistics accumulators, end-of-frame divider, Auto-AE step |
-| `src/software/submodules/spu_3a_stats/stats_3a.py` | Bit-exact golden model (`compute_frame_stats`, `next_ae_delta`) |
-| `src/software/submodules/spu_3a_stats/tests/test_stats_3a.py` | Golden-model unit tests |
+| :--- | :--- |
+| [总体架构](../../../full_info.md) · [寄存器表](../../../../docs/register_map.md) · [低功耗方案](../../../../docs/low_power.md) | 观察位置、64 拍期限、帧间消隐、地址、复位值和关电条件 |
+| [白平衡规格](spu_wb_gain.md) · [白平衡 RTL](../../01_rtl/spu/spu_wb_gain/spu_wb_gain.v) · [常开寄存器规格](../cru/csr/reglist/reglist.md) | 输入握手、下一帧偏置取样和结果锁存 |
+| [`stats_3a.py`](../../../software/submodules/spu_3a_stats/stats_3a.py) · [软件说明](../../../software/submodules/spu_3a_stats/spec.md) | 逐帧整数运算的参考值、软件接口和曝光演示 |
+| [`vectors.py`](../../../software/submodules/spu_3a_stats/vectors.py) · [`timing_vectors.py`](../../../software/submodules/spu_3a_stats/timing_vectors.py) · [测试](../../../software/submodules/spu_3a_stats/tests/) | 4 × 4 手算帧、随机握手输入、寄存器预期与边界测试 |
+| [`spu_3a_stats.v`](../../01_rtl/spu/spu_3a_stats/spu_3a_stats.v) · [验证说明](../../03_dv/spu/spu_3a_stats/README.md) | 硬件实现、定向测试、逐帧回放和白平衡闭环联调 |
 
 ### 1. Functional Description
 
-This block never changes the picture; it only watches it. For every frame it measures how bright the picture is, what fraction is blown out or crushed to black, and the average red, green and blue level, and makes those numbers readable by the host. When automatic exposure is on, it nudges the exposure for the next frame so the brightness settles inside a target window.
+这个模块观察刚做完白平衡的画面。此时像素尚未经过用于调整显示效果的亮度曲线。它不改动像素，也不会让画面停下来等计算结果。
 
-- Function 1 — Frame statistics: looks at one pixel in four (every other column of every other row) after white balance and before the tone curve, and computes average brightness, the fraction of very bright and very dark samples, and the average of each colour, each on a 0–255 scale.
-- Function 2 — Automatic exposure: compares the average brightness with a low and a high target; too dark raises the exposure offset by one step for the next frame, too bright lowers it, inside the window it stays put (this avoids flicker).
-- Function 3 — Always-on readout: at the end of each frame the results are copied into always-on registers, so the host can read them even after the processing domain is powered down.
-
-**Frozen decisions:** split-screen untouched pixels are not counted (E4); bright = brightness ≥ 240, dark = brightness ≤ 15 (E5); averages are exact integer divisions computed at the end of the frame by a shift-and-subtract divider, no multiplier (E6); turning automatic exposure off resets the offset to 0 (E7).
+1. **测量画面**　每个 2 × 2 小块取左上角，只统计需要处理的区域。算出平均亮度、过亮和过暗的比例，以及红、绿、蓝各自的平均值。
+2. **决定下一帧的曝光**　启用自动曝光后，画面偏暗就把下帧的数字增益调高一档，偏亮就调低一档。亮度合适时保持原值。三个颜色的均值供主机调整白平衡，本模块不计算三路独立增益，也没有自动对焦功能。
+3. **保存一整帧的结果**　帧输出结束后，一次性交付全部读数。图像处理电路关电后，主机仍能从常开寄存器读到最近一次交付的结果。
 
 ### 2. Parameters and Interface Signals
 
 #### 2.1 Parameters
 
+下表是设计常量。运行时调节的曝光目标与单个像素的分类阈值分开设置。
+
 | Parameter | Default Value | Description |
-| :---- | :---- | :---- |
-| `CLIP_HI_Y8` | `240` | Brightness at or above which a sample counts as blown out |
-| `CLIP_LO_Y8` | `15` | Brightness at or below which a sample counts as crushed |
-| `SUM_W` | `28` | Accumulator width (up to 1020×1020/4 samples × 255) |
+| :--- | :---: | :--- |
+| `CLIP_HI_Y8` | 240 | 8 位无符号。单点亮度大于或等于此值记为过亮 |
+| `CLIP_LO_Y8` | 15 | 8 位无符号。单点亮度小于或等于此值记为过暗 |
+| `SUM_W` | 28 | 四路无符号总和各自的位宽，当前最大尺寸至少需要 26 位 |
+| `COUNT_W` | 18 | 总样本数和两个分类计数各自的位宽 |
+| `DELTA_W` | 4 | 曝光偏置的有符号补码位宽 |
+| `RESULT_W` | 8 | 六个无符号读数各自的位宽，也决定普通除法的试减次数 |
+
+本稿按以上取值设计。若修改尺寸或精度，须重新核对 §5.4 位宽和 §5.6 时序。保留原设计决策 E4～E7，即排除原图、采用含等号的亮暗阈值、执行精确整数除法、关闭自动曝光时清零偏置。
 
 #### 2.2 Interface Signals
 
+方向相对于 `spu_3a_stats`。除 `rst_n` 的异步拉低外，表中信号按时钟上升沿采样。`snoop_*` 全部是输入，直接观察白平衡输出与 Gamma 输入之间的同一条链路。
+
+下文用 WB 表示白平衡模块，用 AE 表示自动曝光。OPU 负责打包输出，CRU 负责配置和常开寄存器，PMU 负责供电及时钟管理。一拍指两个相邻上升沿之间的时间。
+
 | Signal | Direction | Width | Description |
-| :---- | :---- | :---- | :---- |
-| clk | input | 1 | Clock (`clk_opp`) |
-| rst_n | input | 1 | Active-low reset |
-| snoop_tdata / tvalid / tready / tuser / tlast | input | 16 / 1 / 1 / 2 / 1 | Passive tap of the `spu_wb_gain` output stream (counted when `tvalid && tready`) |
-| cfg_auto_ae_en | input | 1 | `SYS_CTRL[5]` |
-| cfg_ae_target_lo | input | 8 | `AE_TARGET_LO` (reset 0x60 = 96) |
-| cfg_ae_target_hi | input | 8 | `AE_TARGET_HI` (reset 0xA0 = 160) |
-| opu_frame_done | input | 1 | End-of-frame pulse; starts the end-of-frame division |
-| stats_done | output | 1 | One-clock pulse when all results and `ae_delta` are updated, at most 64 clocks after `opu_frame_done`; `CRU` latches the results, `PMU` may then power down `PD_ISP` |
-| ae_mean / clip_hi / clip_lo | output | 8 / 8 / 8 | To `AE_MEAN_RO` (0x11), `AE_CLIP_HI_RO` (0x12), `AE_CLIP_LO_RO` (0x13) |
-| awb_r_mean / awb_g_mean / awb_b_mean | output | 8 / 8 / 8 | To `AWB_R/G/B_MEAN_RO` (0x14–0x16) |
-| ae_delta | output | 4 (signed) | To `spu_wb_gain` (applied from next SOF) and `AE_GAIN_CUR_RO` (0x17) |
+| :--- | :---: | :---: | :--- |
+| `clk` | input | 1 | 由 `clk_opp` 经 ISP 域门控得到的时钟 |
+| `rst_n` | input | 1 | 接 `rst_isp_n`，低有效，异步拉低、同步释放 |
+| `snoop_tdata` | input | 16 | `spu_wb_gain.m_axis_tdata`，一个 RGB565 像素 |
+| `snoop_tvalid` | input | 1 | 白平衡输出有效 |
+| `snoop_tready` | input | 1 | 下游 Gamma 能接收。由下游驱动 |
+| `snoop_tuser` | input | 2 | `[1] LEFT_RAW` 原图标记，`[0] SOF` 帧首标记 |
+| `snoop_tlast` | input | 1 | 行尾标记 EOL |
+| `cfg_auto_ae_en` | input | 1 | `SYS_CTRL[5]` 的前台值，地址 `0x00`，复位为 0 |
+| `cfg_ae_target_lo` | input | 8 | 无符号，`AE_TARGET_LO`，地址 `0x0E`，复位为 `0x60` 即 96 |
+| `cfg_ae_target_hi` | input | 8 | 无符号，`AE_TARGET_HI`，地址 `0x0F`，复位为 `0xA0` 即 160 |
+| `opu_frame_done` | input | 1 | 来自输出打包模块的单拍帧完成脉冲，启动帧尾运算 |
+| `stats_done` | output | 1 | 单拍结果有效脉冲，供 CRU 锁存及 PMU 判断可关电时刻 |
+| `ae_mean` | output | 8 | 无符号平均亮度 |
+| `clip_hi` | output | 8 | 无符号过亮比例码 |
+| `clip_lo` | output | 8 | 无符号过暗比例码 |
+| `awb_r_mean` | output | 8 | 无符号红色均值 |
+| `awb_g_mean` | output | 8 | 无符号绿色均值 |
+| `awb_b_mean` | output | 8 | 无符号蓝色均值 |
+| `ae_delta` | output | 4 signed | 给白平衡和 CRU 的同一个补码偏置，范围 −8～+7 |
 
 ### 3. Input Data Layout
 
-- Input data: the linear-domain RGB565 stream after `spu_wb_gain`.
-- Storage format (bit width, arrangement): `tdata = {R[4:0], G[5:0], B[4:0]}`, `tuser = {LEFT_RAW, SOF}`, `tlast = EOL`.
-- Transfer protocol: passive observation of an AXI4-Stream Video link; this block never stalls it. Coordinates are counted from `SOF` and `tlast`.
-- Input data layout diagram:
+#### 3.1 像素与握手
 
 ```text
-y\x  0 1 2 3 4 5 ...
- 0   S . S . S .        S = sample (x even, y even, LEFT_RAW = 0)
- 1   . . . . . .        160x120 frame -> 80x60 = 4800 samples
- 2   S . S . S .
+spu_wb_gain.m_axis_* ─────┬────→ spu_gamma_tone.s_axis_*
+                          └────→ spu_3a_stats.snoop_*
+Gamma 返回的 ready ───────┬────→ spu_wb_gain.m_axis_tready
+                          └────→ spu_3a_stats.snoop_tready
+
+snoop_tdata    [15:11] R5        [10:5] G6        [4:0] B5
+snoop_tuser    [1] LEFT_RAW      [0] SOF
+snoop_tlast    [0] EOL
+
+fire = rst_n && snoop_tvalid && snoop_tready
+sof  = fire && snoop_tuser[0]
+eol  = fire && snoop_tlast
 ```
+
+- `fire=1` 的上升沿交付一个像素。`tvalid=0` 时忽略数据和标记。`tvalid=1` 且 `tready=0` 时，发送端须保持有效、像素和标记直到握手。等待期间不重复计数，不因看见 SOF 就清零。
+- SOF 在整帧第一个像素上有效，EOL 在每行最后一个像素上有效。两者只随握手生效。最后一行的 EOL 与其他 EOL 编码相同，由稍后到达的 `opu_frame_done` 启动除法。
+- 宽、高各为 4～1020 且为 4 的倍数。默认 160 × 120。直连和摄像头路径到此处均为 RGB565，包括已经扩展过的灰度输入。模块只需要行列奇偶性，无宽高端口，帧长与标记合法性由上游保证、测试平台检查。
+
+#### 3.2 帧配置
+
+3A 在**白平衡输出端的 SOF 握手沿**保存 1 位自动曝光开关和两个 8 位目标值。即使首像素带 `LEFT_RAW` 标记，也要保存这 17 位。该帧计算一直使用这份快照。无视频帧的处理见 §5.8。
+
+- **自动曝光开关**由 [CRU 寄存器组](../../01_rtl/cru/csr/reglist/reglist.v)提供。`SYS_CTRL[5]` 使用影子寄存器。主机读写后台值，`shadow_hold=0` 时在 `frame_start` 或 `SLEEP` 期间复制到前台。与复制同沿写入的新值要等下次复制。
+- **曝光目标** `AE_TARGET_LO` 和 `AE_TARGET_HI`（`0x0E`、`0x0F`）写入后直接更新端口，`shadow_hold` 对它们无效。若更新与 SOF 握手同沿，3A 采到沿前的旧值。需要成对改写时，主机须确保两次写入之间没有新的采样。
+
+CRU 的 `frame_start` 来自场同步，早于该帧的首像素。白平衡在**输入** SOF 握手时取 `cfg_auto_ae_en` 和 `ae_delta`，3A 在对应的**输出** SOF 握手时取同一个前台开关。两沿之间可能有等待，顶层须保证下一帧的配置复制不会插入其间。
 
 ### 4. Output Data Layout
 
-- Output data: six 8-bit statistics and the signed 4-bit `ae_delta`, once per frame.
-- Storage format (bit width, arrangement): unsigned 0..255 each; `AE_GAIN_CUR_RO[3:0]` holds `ae_delta` in two's complement (e.g. −3 → `0xD`).
-- Transfer protocol: results are stable when `stats_done` pulses, and `CRU` latches them into its read-only registers on that pulse only. `stats_done` follows every `opu_frame_done`, also when `N = 0`. The input needs at least 96 clocks between the last nibble of a frame and the active edge of the next `vsync`, so the division ends before the accumulators are cleared. `ae_delta` takes effect in `spu_wb_gain` at the next SOF.
-- Output data layout diagram:
+六个 8 位统计值加一个 4 位有符号数，共 52 位。`stats_done` 是单独的有效信号。下表给出硬件端口、Golden 返回字段和 CPU 读回字节的对应关系。
+
+| CRU 地址与只读寄存器 | 硬件端口 | Golden 的 `stats` 字段 | 读回格式 |
+| :--- | :--- | :--- | :--- |
+| `0x11 AE_MEAN_RO` | `ae_mean` | `ae_mean` | 8 位均值 |
+| `0x12 AE_CLIP_HI_RO` | `clip_hi` | `ae_clip_hi` | 8 位过亮比例码 |
+| `0x13 AE_CLIP_LO_RO` | `clip_lo` | `ae_clip_lo` | 8 位过暗比例码 |
+| `0x14 AWB_R_MEAN_RO` | `awb_r_mean` | `awb_r_mean` | 8 位均值 |
+| `0x15 AWB_G_MEAN_RO` | `awb_g_mean` | `awb_g_mean` | 8 位均值 |
+| `0x16 AWB_B_MEAN_RO` | `awb_b_mean` | `awb_b_mean` | 8 位均值 |
+| `0x17 AE_GAIN_CUR_RO` | `ae_delta` | `next_ae_delta` | `{4'b0000, ae_delta[3:0]}` |
 
 ```text
-0x11 AE_MEAN  0x12 CLIP_HI  0x13 CLIP_LO  0x14 AWB_R  0x15 AWB_G  0x16 AWB_B  0x17 {4'b0, ae_delta[3:0]}
+3A 结果寄存器 ── 52 位 ──→ 隔离单元 ──→ CRU 常开缓存 0x11～0x17
+       │                                 ↑ 仅在 stats_done 高的沿写入
+       └── 4 位偏置 ──→ WB             │
+stats_done ─────────────→ 隔离单元 ──────┴──→ PMU
 ```
+
+本稿让七个输出寄存器一起更新，在下一次发布或域复位之前保持稳定。CRU 只在 `stats_done=1` 的上升沿同时保存它们，置位 `PMU_STATUS[5]`。同沿软件写 1 清除此位时，按 CRU 约定置位优先。数据和脉冲无返回握手。主机分多次读字节时若跨越下一次更新，须自行保证帧一致性。
+
+`0x17` 保存本帧算出的**下帧偏置**。例如 −3 的 4 位补码是 `1101`，主机读到 `0x0D`。WB 接收有符号 4 位原值。比例码 64 代表 25%，255 是最大可读码，可能对应 100%。
 
 ### 5. Computation Process
 
-- Complete module block diagram:
-
 ```mermaid
-flowchart LR
-    TAP["post-WB stream (snoop)"] --> SUB["Sample select<br/>x, y even, not LEFT_RAW"]
-    SUB --> CONV["8-bit expand + luma<br/>Y8 = (R8+2G8+B8)>>2"]
-    CONV --> ACC["Accumulators<br/>N, sumY, sumR/G/B, nHi, nLo"]
-    ACC --> DIV["End of frame:<br/>shift-subtract divider"]
-    DIV --> AE["Auto-AE step"]
-    DIV --> REG["CRU RO registers"]
-    AE --> WB["ae_delta -> spu_wb_gain"]
+flowchart TB
+    WB["白平衡输出与 Gamma 的握手"] --> S0["S0 组合逻辑<br/>判断奇偶、排除原图、扩位并算亮度"]
+    S0 --> S1["S1 像素接收沿<br/>保存四个总和与三个计数"]
+    SOF["有效 SOF"] --> S0
+    SOF --> CFG["本帧开关和目标区间"]
+    S1 --> S2["S2 帧尾 C1～C54<br/>共用移位减法器，依次存入六项结果"]
+    OP["C0 收到 opu_frame_done"] --> S2
+    CFG --> S3["S3 帧尾 C55<br/>决定偏置并整体发布"]
+    S2 --> S3
+    PREV["原有偏置"] --> S3
+    S3 -->|"C56 上升沿"| CRU["CRU 锁存，PMU 确认完成"]
+    S3 -->|"下一帧输入 SOF"| NEXT["白平衡使用新偏置"]
 ```
 
-- Stage 1 (Pipeline S0) — Sampling and per-sample values:
-  - Input data: pixel `{R5, G6, B5}`, coordinates `x, y`, `LEFT_RAW`.
-  - Computation: sample only if `x` even, `y` even and `LEFT_RAW = 0`. Then
-    ```text
-    R8 = (R5<<3) | (R5>>2)    G8 = (G6<<2) | (G6>>4)    B8 = (B5<<3) | (B5>>2)
-    Y8 = (R8 + 2·G8 + B8) >> 2
-    ```
-  - Output data: `R8, G8, B8, Y8` of the sample.
-  - Hardware diagram: see block diagram (Sample select, 8-bit expand + luma).
-- Stage 2 (Pipeline S1) — Accumulation (whole frame):
-  - Input data: sample values.
-  - Computation: `N += 1`, `sumY += Y8`, `sumR += R8`, `sumG += G8`, `sumB += B8`; `nHi += (Y8 >= 240)`, `nLo += (Y8 <= 15)`. All cleared at SOF.
-  - Output data: frame accumulators.
-  - Hardware diagram: see block diagram (Accumulators).
-- Stage 3 (Pipeline S2) — End-of-frame results:
-  - Input data: accumulators, previous `ae_delta`, targets.
-  - Computation (exact integer division; if `N = 0` all results are 0 and `ae_delta` is held):
-    ```text
-    AE_MEAN = sumY // N          AWB_R = sumR // N   AWB_G = sumG // N   AWB_B = sumB // N
-    CLIP_HI = min(255, (nHi·256) // N)        CLIP_LO = min(255, (nLo·256) // N)
-    auto_ae_en = 0          -> ae_delta = 0
-    AE_MEAN < AE_TARGET_LO  -> ae_delta = min(+7, ae_delta + 1)
-    AE_MEAN > AE_TARGET_HI  -> ae_delta = max(−8, ae_delta − 1)
-    otherwise               -> ae_delta unchanged
-    ```
-  - Timing: started by `opu_frame_done`; six 8-bit quotients, one bit per clock (48 clocks) plus control, at most 64 clocks in total, then `stats_done` pulses.
-  - Output data: register values, the new `ae_delta` (used from the next frame), `stats_done`.
-  - Hardware diagram: see block diagram (divider, Auto-AE step).
+S0 和 S1 是同一条像素接收路径的组合部分与寄存器部分。每个有效上升沿直接写入该像素的贡献，二者之间没有额外一拍。S2、S3 每帧只执行一次。统计旁路不向主视频流增加寄存器或延迟。
+
+#### 5.1 复位、工作状态与帧界
+
+复位优先级最高。`rst_n=0` 时清除本地状态、奇偶位、计数、总和、除法进度、`stats_done` 与 52 位输出，偏置恢复为 0。复位中止采样中或计算中的帧，已被复位取消的帧不再补发完成脉冲。域复位释放后从新的有效 SOF 开始。数据通路软复位保留 CRU 的配置和已锁存结果。
+
+| 状态 | 进入与动作 | 退出条件 |
+| :--- | :--- | :--- |
+| `WAIT_SOF` | 等待新帧，忽略无 SOF 的零散像素。首点按 §5.2 处理 | 正常 SOF 进入 `COLLECT`。无视频的独立完成事件见 §5.8 |
+| `COLLECT` | 逐次握手推进坐标，选中的点参与七项累加。最后一次握手后保持，等待帧完成 | `opu_frame_done` 的采样沿记为 C0，结束采集 |
+| `LOAD` | 按索引 0～5 装入当前分子，判定零样本和满比例 | 一拍后进入 `STEP` |
+| `STEP` | 每拍决定一位商，共 8 拍。最后一拍保存包含最低位的结果 | 未满六项则递增索引、回到 `LOAD`，否则进入 `PUBLISH` |
+| `PUBLISH` | C55 沿后，六项结果和下一帧偏置一起更新，同时置 `stats_done=1` | 进入 `ACK` |
+| `ACK` | C56 沿前结果与脉冲稳定，CRU 在该沿取样。沿后清 `stats_done` | 回到 `WAIT_SOF`，无需等待外部应答 |
+
+每个正常视频帧在最后一次旁路握手**之后**恰好出现一次 `opu_frame_done`。C0 到 C56 期间没有新的旁路传输。当前实现方案只保存一帧的工作数据，依靠系统帧间隔避免重叠。`stats_done` 与 `opu_frame_done` 在各自事件之外均为 0。
+
+#### 5.2 S0 · 选点与亮度
+
+输入为有效像素、标记和行列奇偶位。输出为该点是否参加统计、四个 8 位值及两个分类位。令 `x_odd`、`y_odd` 表示下一次握手坐标的最低位。每次握手先按当前位置选择样本，再准备下一个坐标。
+
+```text
+接收阶段        rx = (state == WAIT_SOF || state == COLLECT) && !opu_frame_done
+新帧首点        start = rx && sof
+当前坐标低位    x = start ? 0 : x_odd
+                y = start ? 0 : y_odd
+有效帧内传输    take = rx && fire && (sof || state == COLLECT)
+候选样本        pick = take && !x && !y && !snoop_tuser[1]
+
+take &&  eol    x_odd_next = 0       y_odd_next = !y
+take && !eol    x_odd_next = !x      y_odd_next = y
+!take           两个奇偶位均保持
+```
+
+```text
+4 × 4 全幅                    左半标记 LEFT_RAW
+y＼x  0   1   2   3           y＼x  0   1   2   3
+ 0    S   ·   S   ·            0    R   R   S   ·
+ 1    ·   ·   ·   ·            1    R   R   ·   ·
+ 2    S   ·   S   ·            2    R   R   S   ·
+ 3    ·   ·   ·   ·            3    R   R   ·   ·
+S 参与统计，R 原图，· 其他跳过的像素。三者都占用一个坐标。
+```
+
+分屏只排除相应样本，不重新对齐抽样网格。160 × 120 全幅共 4,800 个样本，左半屏为原图时剩 2,400 个。即使测试向量在奇数列解除原图标记，也按原始坐标判断。
+
+```text
+R8 = {R5, R5[4:2]}             G8 = {G6, G6[5:4]}             B8 = {B5, B5[4:2]}
+L  = {2'b00, R8} + {1'b0, G8, 1'b0} + {2'b00, B8}
+Y8 = L[9:2]
+is_hi = (Y8 >= CLIP_HI_Y8)     is_lo = (Y8 <= CLIP_LO_Y8)
+```
+
+上式把输入高位复制到低位。纯白扩展后为 `(255,255,255)`，亮度分子 `L=1020`。先扩展到 10 位再相加，**每个采样点先向下取整**，随后才把亮度相加。若等整帧累加后才右移，逐点舍去的小数会重新进入总和，结果可能与 Golden 不同。
+
+#### 5.3 S1 · 帧内累加
+
+输入为 S0 的当前点和旧累加器，输出为样本总数 `N`、四个总和 `sum_y/r/g/b` 与过亮、过暗计数 `n_hi/lo`。每次更新只用同一像素的七个量。
+
+```text
+A        = (N, sum_y, sum_r, sum_g, sum_b, n_hi, n_lo)
+base     = start ? (0, 0, 0, 0, 0, 0, 0) : A
+add      = (1, Y8, R8, G8, B8, is_hi, is_lo)
+A_next   = pick && base.N < 260100 ? base + add : base
+```
+
+元组逐字段相加，字段间不传递进位。先扩位再相加。只在接收阶段执行上式。
+
+- 首像素握手时选零作基数，并在**同一沿**计入本点。若首点标为原图，七项都清零，行列仍继续推进。
+- 既非首点又未入选时，七项保持。停顿、空拍及行尾不会清除本行之前的样本。
+- 正常帧内 `n_hi + n_lo ≤ N`，每路总和都不超过 `255 × N`。帧长异常导致出现第 260,101 个候选样本时，本稿保持全部七项并要求测试平台报错，防止计数回绕或分子分母失配。合法输入不会触发该保护。
+
+下面是 4 × 4 样例的第一行。每行代表一个上升沿，最后两列的计数给出该沿之后的值。
+
+| 沿 | 像素与标记 | valid | ready | 处理的坐标 | N | sum_y |
+| ---: | :--- | :---: | :---: | :---: | ---: | ---: |
+| 1 | 黑，SOF，等待 | 1 | 0 | 未握手 | 0 | 0 |
+| 2 | 黑，SOF | 1 | 1 | (0,0) | 1 | 0 |
+| 3 | 蓝 | 1 | 1 | (1,0) | 1 | 0 |
+| 4 | 白，等待 | 1 | 0 | 未握手 | 1 | 0 |
+| 5 | 白 | 1 | 1 | (2,0) | 2 | 255 |
+| 6 | 蓝，EOL | 1 | 1 | (3,0) | 2 | 255 |
+| 7 | 蓝 | 1 | 1 | (0,1) | 2 | 255 |
+
+#### 5.4 各级位宽与越界保护
+
+最大帧有 `1020 × 1020 = 1,040,400` 个像素。最多采到 `510 × 510 = 260,100` 个点。下表的上限均按合法输入计算。
+
+| 量 | 类型与位宽 | 数值范围 | 处理 |
+| :--- | :--- | :--- | :--- |
+| R5、G6、B5 | 无符号 5、6、5 位 | 0～31、0～63、0～31 | 高位复制扩展到 8 位 |
+| R8、G8、B8、Y8、目标 | 无符号 8 位 | 0～255 | 阈值比较使用无符号数 |
+| `2G8`、`L` | 无符号 9、10 位 | 0～510、0～1,020 | 加法前统一到 10 位 |
+| `N`、`n_hi`、`n_lo` | 无符号 18 位 | 0～260,100 | 18 位最大 262,143。遮掉原图时同步减少分子和分母 |
+| 四个 `sum` | 各无符号 28 位 | 0～66,325,500 | 最少 26 位，保留规格的两位余量。送入除法器前确认高两位为 0 |
+| 比例分子 `n_clip × 256` | 无符号 26 位 | 0～66,585,600 | 拼接 `{n_clip[17:0], 8'b0}`，不能先在 18 位里左移 |
+| 除法工作字 `W` | 无符号 26 位 | 高 18 位余数、低 8 位待处理位与商 | 正常路径每步余数均小于 N |
+| 试除值 `T`、差值 `D` | 无符号 19 位、20 位扩展减法 | `T` 最大 520,199，数学差值 −260,100～260,099 | 最高位指示借位，借位时保留 T |
+| 比例原始商、最终码 | 无符号 9 位、8 位 | 0～256、0～255 | 满比例特判为 255，禁止把 256 的低 8 位写成 0 |
+| 偏置、步进中间量 | 有符号 4 位、5 位 | −8～+7、−9～+8 | 先符号扩展，再加减、双向饱和，最后取 4 位 |
+
+#### 5.5 S2 · 六项共用一个移位减法器
+
+输入为帧末的七项累加值，输出为六个暂存的 8 位结果。除数始终为 `N`。按地址顺序装入六个分子，每项都向下取整。
+
+```text
+mean_y       = sum_y // N
+clip_hi      = min(255, (n_hi << 8) // N)
+clip_lo      = min(255, (n_lo << 8) // N)
+mean_r/g/b   = sum_r/g/b // N
+```
+
+**为什么 26 位的分子只需要 8 次试减？** 普通路径满足 `0 ≤ M < 256 × N`，所以商一定小于 256。把分子 `M` 的高 18 位直接作为初始余数，值为 `M >> 8`，已经小于 N。只需继续处理低 8 位，每拍从高到低带下一位，得到一位商。
+
+装载时按以下优先级选择路径。三条路径占用相同的时隙。
+
+1. `N=0` 时，六项都写 0，跳过试减。必须先判断此项，避免把 `0=0` 错当作满比例。
+2. `N>0` 且当前为比例项、该项计数等于 N 时，数学商为 256，直接写 255，跳过试减。
+3. 其他情况将 26 位分子装入 `W`，用下图路径完成 8 次试减。结果恰好为 255 的普通除法也走此路径。
+
+```text
+     W[25:8] 余数    W[7] 下一位
+           └───────────┘
+                 T ────────────────┐
+                 └── 减 N ─→ D     │
+                             └─→ 选择余数 ─→ W_next[25:8]
+                       无借位 ──→ 商位 b  ─→ W_next[0]
+                                 W[6:0] ─→ W_next[7:1]
+
+T      = {W[25:8], W[7]}
+D      = {1'b0, T} - {2'b00, N[17:0]}      // 两边均为 20 位
+b      = !D[19]                             // 1 表示 T >= N
+r_next = b ? D[17:0] : T[17:0]
+W_next = {r_next, W[6:0], b}
+```
+
+若旧余数小于 N，则 `T ≤ 2N − 1`，至多减一次就能让新余数回到 `0～N−1`。发生借位时拒绝写入下溢的差值。第 8 次试减把 **`W_next[7:0]`** 写入该项结果，读取旧 `W` 会漏掉最后一位商。此时 `W_next[25:8]` 是余数。
+
+本稿复用已经完成计算的分子寄存器低 8 位暂存对应结果。例如算完平均亮度后才能覆盖 `sum_y[7:0]`。`N`、未处理的分子、帧参数和对外的旧结果保持原值。这样只需一组 26 位工作寄存器、一个 20 位试减器，无需再复制整套累加器。核对原始累加值时应在 **C0** 采样。实际面积与时钟频率留给综合确认。
+
+#### 5.6 帧尾逐拍计划
+
+采用上升沿编号。`C0` 是采到 `opu_frame_done=1` 的沿，`C1` 是其后第一个上升沿。每项装载 1 拍、试减或旁路 8 拍。下表中的写入在所列上升沿后可见。
+
+| 索引 | 暂存结果 | 26 位分子 M | 装载沿 | 8 个工作沿 | 末沿写入位置 |
+| ---: | :--- | :--- | :---: | :---: | :--- |
+| 0 | `ae_mean` | `sum_y` | C1 | C2～C9 | `sum_y[7:0]` |
+| 1 | `clip_hi` | `{n_hi, 8'b0}` | C10 | C11～C18 | `n_hi[7:0]` |
+| 2 | `clip_lo` | `{n_lo, 8'b0}` | C19 | C20～C27 | `n_lo[7:0]` |
+| 3 | `awb_r_mean` | `sum_r` | C28 | C29～C36 | `sum_r[7:0]` |
+| 4 | `awb_g_mean` | `sum_g` | C37 | C38～C45 | `sum_g[7:0]` |
+| 5 | `awb_b_mean` | `sum_b` | C46 | C47～C54 | `sum_b[7:0]` |
+
+```text
+上升沿                       C0     C1   …   C54      C55      C56      C57
+opu_frame_done（沿前）        1      0   …    0        0        0        0
+stats_done    （沿前）        0      0   …    0        0        1        0
+3A 输出       （沿后）       旧值   旧值  …   旧值     新值     新值     新值
+CRU 读回      （沿后）       旧值   旧值  …   旧值     旧值     新值     新值
+```
+
+C54 完成蓝色均值。C55 用已经暂存的六项结果和本帧配置完成发布，`stats_done` 在 C55 沿后变高。C56 上升沿 CRU 看到高脉冲和稳定数据，3A 在该沿后撤销脉冲。到接收端采样为止共 `6 × (1 + 8) + 1 + 1 = 56` 拍，距离上限 64 拍还剩 8 拍。零样本与满比例同样在 C56 被接收。
+
+#### 5.7 S3 · 曝光步进与白平衡反馈
+
+输入为本帧的 `mean_y`、`N`、帧首配置及上一次发布的有符号偏置 `prev`。偏置只在发布时更新一次。按以下顺序决定新值。
+
+| 优先级 | 条件 | `ae_delta` 新值 |
+| ---: | :--- | :--- |
+| 1 | 本帧自动曝光关闭 | 0，六项统计仍照常计算 |
+| 2 | 自动曝光开启且 `N=0` | 保持 `prev` |
+| 3 | 下限大于上限，配置非法 | 本稿保护方案为保持 `prev`，仿真报配置错误 |
+| 4 | `mean_y < lo` | `min(+7, prev + 1)` |
+| 5 | `mean_y > hi` | `max(−8, prev − 1)` |
+| 6 | 其他情况，含等于任一边界 | 保持 `prev` |
+
+`lo` 和 `hi` 在本节表示锁存的目标下限和上限，允许二者相等。软件 Golden 拒绝下限大于上限的输入，非法配置保护单独验收。开关以帧首快照为准，短暂写 0 后又写 1 且未被帧首采到，不触发本地清零。独立 Golden 演示默认开启 AE，硬件复位值为关闭，测试平台必须显式给定开关。
+
+亮度和目标按 8 位无符号数比较。步进时将 `prev` 符号扩展为 5 位，步长和偏置限值也用 5 位有符号数。`+7 + 1` 得到 `+8` 后钳到 `+7`，`−8 − 1` 得到 `−9` 后钳到 `−8`。写回时再编码成 4 位。直接在 4 位上加减会把两个极端互换。
+
+`ae_delta` 是三个通道共用的偏置。白平衡在下帧输入 SOF 握手时使用它，开启自动曝光时将各基础增益码加上偏置后限在 1～15，步长为 0.25 倍。例如基础码 4、当前偏置 +5，帧均亮度为 240，下一帧偏置变为 +4，增益从 2.25 倍变为 2 倍。3A 不改动已传输的像素。
+
+#### 5.8 顶层集成与异常处理
+
+**正常视频接口**
+
+- 下一帧 WB 输入 SOF 到来前偏置必须稳定。按本稿最早可在上一帧的 C56 由 WB 取样，此时 WB 输出端还没有新帧握手。WB 不等待 `stats_done`，必须直接检查 WB 的输入握手沿。
+- [总体架构 §3](../../../full_info.md)规定下一帧 `cam_vsync` 有效沿须比上一帧最后一个半字节的采样沿晚至少 96 个 `clk_opp` 周期。这段时间还包括上帧流水线排空。顶层应同时检查外部消隐、实际 C0 位置、C56 和下帧 WB 输入 SOF 的先后关系。不要把整个 96 拍当作 C0 之后的可用时间。
+- WB 关闭时，3A 仍统计实际握手且未标原图的像素。3A 没有 `cfg_en_wb` 输入，自动曝光开启时偏置仍可能更新。WB 处于旁路时，该偏置不会改变画面。
+- 3A 与 CRU 使用同源时钟。`PD_ISP` 在采集、等待 OPU 和帧尾计算期间保持供电，域时钟至少运行到 C56 完成采样并撤销脉冲。PMU 在接收完成事件后才能依低功耗流程隔离、停钟和关电。隔离时跨域结果及 `stats_done` 钳为 0，CRU 不会把隔离值写回。重新上电后本地偏置从 0 开始，CRU 保留的读回值不自动回灌。
+
+**本稿保护方案与待联调场景**
+
+| 情况 | 模块动作与系统责任 |
+| :--- | :--- |
+| 采集时提前收到新的有效 SOF | 丢弃未结算的旧帧，按新 SOF 建立坐标、配置及累加器。测试平台报告旧帧缺失完成事件 |
+| 正常流少了标记、提前结束或 `opu_frame_done` 丢失 | 模块缺少宽高和超时端口，不能自行判完整帧。集成监视器检查帧长和事件配对。缺少完成脉冲时不凭 EOL 伪造结果 |
+| C0 与像素握手同沿，或计算时又收到像素、重复完成脉冲 | 属于协议违例。C0 以沿前数据启动结算，计算及接收结果期间不接受新帧、不重启。监视器报错，顶层从完整新帧恢复。3A 无法对视频反压 |
+| [OPU 自检彩条](../../../software/submodules/opu_test_pat/spec.md)直接输出，没有任何 WB 帧 | 集成提案为 `WAIT_SOF` 收到独立完成脉冲时强制 `N=0`，使用 C0 的开关值，按固定时序交付零统计和 §5.7 的偏置，避免 PMU 空等。不能沿用旧帧总和。该模式需与 OPU、PMU 联调确认 |
+
+当前接口没有彩条模式输入。普通视频模式中无 SOF 的孤立完成脉冲与独立彩条完成在本模块引脚上不可区分，按最后一行处理，顶层监视器必须在普通视频模式报告错误。若域复位取消在途的帧，顶层须同时撤销对应的 OPU 事件和 PMU 等待。
 
 ---
 
-### Appendix: Verification Files
+### Appendix A. Verification
 
-| File (from `python3 -m ui.stages`) | Role |
+#### A.1 跟着 4 × 4 样例算一遍
+
+在 `src/software/` 运行 `python -B -m submodules.spu_3a_stats.vectors`，生成的 `post_wb.axis`、`post_wb.memh` 和 `expected.json` 位于 `out/stats/vectors/`。19 位字从高到低依次是 `{EOL, LEFT_RAW, SOF, RGB565}`。每个字代表一次已完成的握手，需由测试平台在各帧之间插入帧完成脉冲及足够的间隔。
+
+第一帧中，索引从 0 开始。只有以下四个像素进入累加器，另 12 个蓝色像素用于检查抽样位置。
+
+| 索引 | (x,y) | 19 位字 | 颜色 | R8 / G8 / B8 | Y8 |
+| ---: | :---: | :---: | :---: | :---: | ---: |
+| 0 | (0,0) | `10000` | 黑 | 0 / 0 / 0 | 0 |
+| 2 | (2,0) | `0FFFF` | 白 | 255 / 255 / 255 | 255 |
+| 8 | (0,2) | `0F800` | 红 | 255 / 0 / 0 | 63 |
+| 10 | (2,2) | `007E0` | 绿 | 0 / 255 / 0 | 127 |
+
+C0 时 `N=4`、`sum_y=445`、三色总和依次为 510、510、255，过亮和过暗各 1 点。C1 装入 445，高 18 位为 1，低 8 位为 `10111101`。以 4 为除数，逐拍试减如下。
+
+| 量 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 试除值 T | 3 | 6 | 5 | 3 | 7 | 7 | 6 | 5 |
+| 写入的商位 | 0 | 1 | 1 | 0 | 1 | 1 | 1 | 1 |
+| 新余数 | 3 | 2 | 1 | 3 | 3 | 3 | 2 | 1 |
+
+商为 `01101111`，即 111，余数为 1，核对 `4 × 111 + 1 = 445`。过亮和过暗比例码都为 `256 // 4 = 64`。曝光目标为 96～160，启用自动曝光，初始偏置为 0。五帧顺序执行，帧间连续传递偏置。每次 C56 对比以下十六进制字节。
+
+| 帧 | 样例 | N | 平均亮度 | 偏置变化 | `0x11` 至 `0x17` 顺序读数 |
+| ---: | :--- | ---: | ---: | :---: | :--- |
+| 0 | 全幅 | 4 | 111 | 0 → 0 | `6F 40 40 7F 7F 3F 00` |
+| 1 | 左半为原图 | 2 | 191 | 0 → −1 | `BF 80 00 7F FF 7F 0F` |
+| 2 | 全部标为原图 | 0 | 0 | −1 → −1 | `00 00 00 00 00 00 0F` |
+| 3 | 全黑 | 4 | 0 | −1 → 0 | `00 00 FF 00 00 00 00` |
+| 4 | 全白 | 4 | 255 | 0 → −1 | `FF FF 00 FF FF FF 0F` |
+
+帧 2 和帧 3 的均值都为 0。看 `0x13` 能区分没有样本和确实全黑，看 `0x17` 能确认前者保持偏置、后者提高偏置。
+
+#### A.2 随机握手与闭环对照
+
+- 在 `src/software/` 运行 `python -B -m unittest discover -s submodules/spu_3a_stats/tests -t .` 检查 Golden，运行 `python -B -m submodules.spu_3a_stats.demo` 生成曝光演示。
+- 在 `src/hardware/03_dv/spu/` 运行 `python -B spu_3a_stats/run.py` 检查定向样例、回放和 WB 闭环。`python -B quality.py` 对四个模块运行[随机时序、Lint 和代码覆盖率检查](../../03_dv/spu/QUALITY.md)。
+- 专项检查会在 `src/software/out/quality/spu_3a_stats/` 生成逐拍输入，如 `snoop_42.memh`。每行 6 位十六进制数，高两位补零，低 22 位为 `{opu_frame_done, ready, valid, last, user[1:0], data[15:0]}`。种子 7、42、2026 各含两帧 160 × 120，38,400 次握手。按[格式说明](../../03_dv/spu/spu_3a_stats/README.md)驱动并对照对应的 `snoop_42_expected.json`。生成器的 2～8 拍末尾延迟和脉冲后 96 拍空闲只是样例取值。
+- 该组两帧的亮度总和分别为 464,178 和 464,408，样本数均为 4,800，均值恰好等于下限 96。只看最终字节可能漏掉计数错误，须在 C0 同时核对七项累加值。
+- 固定 WB 输出回放检查统计和握手。真实闭环另接 WB，让下一帧使用本帧发布的偏置。可参照 `src/software/out/stats/frames.json`，核对编号 12 帧亮度 240、偏置从 +5 降为 +4，以及第 13 帧的 WB 有效增益码从 9 变为 8。
+
+#### A.3 RTL 仿真验收清单
+
+以下是后续测试平台须实际运行的项目。按合法帧逐项比对 Golden，协议故障与非法配置单独检查。
+
+| 项目 | 必测条件与通过标准 |
 | :--- | :--- |
-| `03_s2_wb_gain.axis` / `.memh` | Stimulus (the observed stream) |
-| `03_s2_3a_stats.json` | Expected per-frame accumulators, register values (0x11–0x17) and `ae_delta` |
+| 最小和最大帧 | 4 × 4、4 × 1020、1020 × 4、1020 × 1020。全黑与全白的最大帧各传 1,040,400 个像素，均采 260,100 点。全白四项总和均为 66,325,500。全黑过暗码、全白过亮码均为 255 |
+| 采样与停顿 | 连续每拍传输、空拍、首点/行尾/帧末停顿、分屏边界、全原图和仅一个有效样本。等待时保持载荷，坐标与统计不能多走一步。首点既可采样也可被排除 |
+| 亮度边界 | 纯色 `0x1062`、`0x1082`、`0xEF7D`、`0xDF9F` 分别得到 14、16、239、240。RGB565 按本规则扩位后无法产生 15，单独对比较逻辑验证 `15 ≤ 15` 的等号 |
+| 目标与开关 | 目标 0、255、上下限相等、默认上下限附近 95/96/97 和 159/160/161。覆盖全部 16 种偏置，重点验证 −8 再减、+7 再加、关闭后归零，以及关闭与零样本同帧 |
+| 除法和计数 | 含余数、恰整除、商 0/1/127/128/254/255、满比例 256、N 为 0/1/260,100。逐拍检查普通路径余数小于 N。超长非法帧检查第 260,101 个候选点不改变七项累加值 |
+| 帧尾交付 | 从 C0 建立一条待交付记录。C55 沿后才更新输出，C56 沿前 `stats_done` 为 1 且 52 位全部相符，沿后撤销。每帧只收一次，无提前发布、漏报、重报。另检查系统硬上限 64 拍 |
+| 配置和复位 | SOF 等待、SOF 同沿写入、帧中改写、除法中改写。在采集、试减最后一拍及发布前后复位，取消未提交结果，检查复位后首个完整新帧。已锁存的 CRU 结果不被域复位覆盖 |
+| 联调与低功耗 | 最小外部消隐、WB 旁路与启用、下一帧输入 SOF 用新偏置、Gamma 切换不扰动统计、独立彩条、隔离及重新上电。核对 PMU 在 CRU 采样后才允许断电 |
+
+以 `src/hardware/03_dv/spu/` 为起点，`spu_3a_stats/work/sim.log` 记录数值对照、逐拍检查和 WB 反馈结果，`work/quality.md` 记录 Lint、随机时序和代码覆盖率。与 OPU、CRU、PMU 的联合验证、最小引脚消隐、隔离关电、门级时序以及芯片顶层仍需验证。

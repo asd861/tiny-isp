@@ -1,7 +1,7 @@
-"""Planned golden model for SPU Stage 1 (spu_blc_dpc)."""
+"""SPU Stage 1 black-level and dead-pixel correction Golden."""
 
 from .blc_dpc import process_stream
 
-STATUS = "planned"
+STATUS = "implemented"
 
 __all__ = ["STATUS", "process_stream"]

@@ -1,5 +1,12 @@
 # `spu_blc_dpc` — RTL
 
-> **Status:** Placeholder. Nothing is implemented in this folder yet.
+[`spu_blc_dpc.v`](spu_blc_dpc.v) 实现 [SPU Stage 1](../../../00_spec/spu/spu_blc_dpc.md)。顶层模块名为 `spu_blc_dpc`。输入来自 `spu_in_unpack`，输出送往 `spu_wb_gain`。目前可独立仿真，芯片顶层尚未接入。
 
-Spec: `../../../00_spec/spu/spu_blc_dpc.md` (planned)
+## 读代码的顺序
+
+1. 先看同文件中的 `spu_blc_dpc_channel`。它完成一个颜色分量的组合运算。红蓝各用 5 位，绿色用 6 位。差值多留 1 位判断正负，负值钳零。门限比较和邻居求和同样多留 1 位，`sum[W:1]` 就是向下取整的平均值。
+2. 回到 `spu_blc_dpc` 看 `red`、`green` 和 `blue` 三个实例。它们并行计算。当前输入经过黑电平校正得到右邻 `p2`，配合左邻 `p0` 和中心 `p1` 计算结果。修复值只写给下游，下一拍的左邻保留修复前的中心值。
+3. 看 `in_fire` 和 `emit`。前者表示接收输入，后者表示把中心的结果写入输出寄存器。普通中心等右邻，行尾在输出有空间时可自行排空。
+4. 最后看两个 `always` 块。它们在同一上升沿更新。复位清除有效标志并恢复帧参数。像素寄存器仅在相应使能有效时更新，无效时其中的旧数值可以忽略。
+
+连续传输时，接收与交付相隔 2 拍，流水线填满后每拍交付一个像素。原图和处理区共用这条路径。可按[仿真说明](../../../03_dv/spu/spu_blc_dpc/README.md)对照第一个坏点的实际波形。

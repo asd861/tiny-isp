@@ -1,0 +1,46 @@
+# First 4x4 frame in tb_stats_limits. Times in ps.
+variable_add tb_stats_limits.dut.clk
+variable_add tb_stats_limits.dut.opu_frame_done
+variable_add tb_stats_limits.dut.state
+variable_add tb_stats_limits.dut.n
+variable_add tb_stats_limits.dut.sum_y
+variable_add tb_stats_limits.dut.item
+variable_add tb_stats_limits.dut.bit_index
+variable_add tb_stats_limits.dut.save
+variable_add tb_stats_limits.dut.stats_done
+variable_add tb_stats_limits.dut.ae_mean
+variable_add tb_stats_limits.dut.clip_hi
+variable_add tb_stats_limits.dut.clip_lo
+variable_add tb_stats_limits.dut.awb_r_mean
+variable_add tb_stats_limits.dut.awb_g_mean
+variable_add tb_stats_limits.dut.awb_b_mean
+variable_add tb_stats_limits.dut.ae_delta
+item_focus c
+item_set_format Unsigned
+item_focus d
+item_set_format Unsigned
+item_focus e
+item_set_format Unsigned
+item_focus f
+item_set_format Unsigned
+item_focus g
+item_set_format Unsigned
+item_focus j
+item_set_format Unsigned
+item_focus k
+item_set_format Unsigned
+item_focus l
+item_set_format Unsigned
+item_focus m
+item_set_format Unsigned
+item_focus n
+item_set_format Unsigned
+item_focus o
+item_set_format Unsigned
+item_unfocus
+zoom_to 4850000 7480000
+marker_set_at 4979087 C0
+marker_set_at 5354081 C9
+marker_set_at 7270717 C55
+marker_set_at 7312383 C56
+cursor_set 7290000

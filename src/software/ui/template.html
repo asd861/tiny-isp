@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>tiny-isp — Interactive AXI4-Stream &amp; Gamma Tone Demo</title>
+<title>tiny-isp — BLC, DPC, White Balance &amp; Gamma Tone Demo</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -198,8 +198,8 @@
   }
   #pipeline-svg {
     width: 100%;
-    min-width: 820px;
-    height: 92px;
+    min-width: 1120px;
+    height: auto;
     display: block;
   }
   .pipe-node { cursor: pointer; }
@@ -209,6 +209,19 @@
   .pipe-tap:hover .tap-pill { fill: #0369a1; stroke: #7dd3fc; }
   .pipe-tap.selected .tap-pill { fill: #0284c7; stroke: #38bdf8; stroke-width: 2; }
   .pipe-tap.selected .tap-line { stroke: #38bdf8; stroke-width: 4; }
+  #tap-btns { flex-wrap: wrap; }
+  #blc-detail:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    padding: 7px 14px;
+    background: #112c34;
+    color: #99f6e4;
+    font-size: 12px;
+  }
+  #blc-detail button { border-color: #0d9488; }
+  #blc-detail button:disabled { cursor: default; color: var(--muted); border-color: var(--border); }
 
   /* Controls toolbar */
   .controls-bar {
@@ -368,6 +381,9 @@
     font-size: 11px;
     color: var(--muted);
   }
+  #stats-3a[hidden] { display: none; }
+  #stats-3a b { color: var(--text); font-variant-numeric: tabular-nums; }
+  #stats-3a strong { color: var(--accent); }
   .pixel-readout {
     display: inline-flex;
     align-items: center;
@@ -729,7 +745,7 @@
 <header>
   <div class="brand">
     <h1><span class="chip-dot"></span>tiny-isp &mdash; Interactive Golden-Model Explorer</h1>
-    <div class="sub">SKY130 Mini-ISP Streaming ASIC (<span class="mono">tt_um_asd861_tiny_isp</span>) &bull; AXI4-Stream Video (RGB565) &bull; Multiplier-Free Piecewise Tone Curves</div>
+    <div class="sub">SKY130 Mini-ISP Streaming ASIC (<span class="mono">tt_um_asd861_tiny_isp</span>) &bull; AXI4-Stream Video (RGB565) &bull; BLC, DPC, White Balance &amp; Gamma</div>
   </div>
   <div class="header-badges" id="header-badges">
     <span class="badge accent">0 Multipliers</span>
@@ -744,10 +760,10 @@
   <section class="card">
     <div class="card-hd">
       <div class="card-title"><span class="num">1</span>Dataflow Pipeline &amp; Trace Taps</div>
-      <div class="card-sub">Click a stage or AXI4-Stream link to inspect that tap in Section 4</div>
+      <div class="card-sub">Select a tap to inspect its frame 0 trace in Section 4. Linear preserves the pixels coming into Gamma.</div>
     </div>
     <div class="pipe-wrap">
-      <svg id="pipeline-svg" viewBox="0 0 1120 92" preserveAspectRatio="xMidYMid meet">
+      <svg id="pipeline-svg" viewBox="0 0 1390 96" preserveAspectRatio="xMidYMid meet">
         <defs>
           <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
             <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
@@ -757,29 +773,55 @@
           </marker>
         </defs>
 
-        <!-- Source -->
+        <!-- The bridge trace at Tap 0 is the independent Stage 0 reference. -->
         <g class="pipe-node" data-tap="0">
-          <rect x="8" y="18" width="128" height="54" rx="9" fill="#162033" stroke="#475569" stroke-width="1.5"/>
-          <text x="72" y="40" text-anchor="middle" fill="#f1f5f9" font-size="12" font-weight="700">Video Source</text>
-          <text x="72" y="56" text-anchor="middle" fill="#94a3b8" font-size="10">RGB888 frames</text>
-        </g>
-
-        <line x1="136" y1="45" x2="174" y2="45" stroke="#64748b" stroke-width="2" marker-end="url(#arr-muted)"/>
-
-        <!-- Bridge encode -->
-        <g class="pipe-node" data-tap="0">
-          <rect x="176" y="16" width="178" height="58" rx="9" fill="#1e293b" stroke="#0ea5e9" stroke-width="1.6"/>
-          <text x="265" y="37" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="700">general.bridge</text>
-          <text x="265" y="52" text-anchor="middle" fill="#f1f5f9" font-size="11">encode &rarr; RGB565</text>
-          <text x="265" y="66" text-anchor="middle" fill="#64748b" font-size="9.5">SOF / LEFT_RAW / EOL</text>
+          <rect x="8" y="16" width="128" height="58" rx="9" fill="#1e293b" stroke="#0ea5e9" stroke-width="1.6"/>
+          <text x="72" y="35" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="700" id="pipe-stage0">general.bridge</text>
+          <text x="72" y="50" text-anchor="middle" fill="#f1f5f9" font-size="11" id="pipe-stage0-format">RGB888 &rarr; RGB565</text>
+          <text x="72" y="65" text-anchor="middle" fill="#94a3b8" font-size="9.5">SOF / LEFT_RAW / EOL</text>
         </g>
 
         <!-- Tap 0 AXIS link -->
-        <g class="pipe-tap selected" id="pipe-tap-0" data-tap="0">
-          <line class="tap-line" x1="354" y1="45" x2="494" y2="45" stroke="#38bdf8" stroke-width="3" marker-end="url(#arr-cyan)"/>
-          <rect class="tap-pill" x="378" y="12" width="90" height="21" rx="10" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2"/>
-          <text x="423" y="26" text-anchor="middle" fill="#e0f2fe" font-size="10" font-weight="700">Tap 0 &bull; AXIS</text>
-          <text x="423" y="64" text-anchor="middle" fill="#94a3b8" font-size="9.5" class="mono">stage0_bridge_out</text>
+        <g class="pipe-tap" id="pipe-tap-0" data-tap="0">
+          <line class="tap-line" x1="136" y1="45" x2="242" y2="45" stroke="#64748b" stroke-width="3" marker-end="url(#arr-cyan)"/>
+          <rect class="tap-pill" x="148" y="12" width="84" height="21" rx="10" fill="#0f172a" stroke="#64748b" stroke-width="1.2"/>
+          <text x="190" y="26" text-anchor="middle" fill="#e0f2fe" font-size="10" font-weight="700">Tap 0 &bull; AXIS</text>
+          <text x="190" y="64" text-anchor="middle" fill="#94a3b8" font-size="9.5" class="mono">stage0_bridge_out</text>
+        </g>
+
+        <!-- Tap numbers identify traces and remain stable as stages are added. -->
+        <g class="pipe-node" data-tap="4">
+          <rect x="244" y="14" width="152" height="62" rx="9" fill="#112c34" stroke="#14b8a6" stroke-width="1.8"/>
+          <text x="320" y="34" text-anchor="middle" fill="#5eead4" font-size="12" font-weight="700">spu_blc_dpc</text>
+          <text x="320" y="50" text-anchor="middle" fill="#e2e8f0" font-size="10.5" id="pipe-blc-lbl"></text>
+          <text x="320" y="65" text-anchor="middle" fill="#e2e8f0" font-size="10.5" id="pipe-dpc-lbl"></text>
+        </g>
+        <g class="pipe-tap" id="pipe-tap-4" data-tap="4">
+          <line class="tap-line" x1="396" y1="45" x2="512" y2="45" stroke="#64748b" stroke-width="3" marker-end="url(#arr-cyan)"/>
+          <rect class="tap-pill" x="412" y="12" width="84" height="21" rx="10" fill="#0f172a" stroke="#64748b" stroke-width="1.2"/>
+          <text x="454" y="26" text-anchor="middle" fill="#e0f2fe" font-size="10" font-weight="700">Tap 4 &bull; AXIS</text>
+          <text x="454" y="64" text-anchor="middle" fill="#94a3b8" font-size="9.5" class="mono">stage1_blc_dpc</text>
+        </g>
+
+        <g transform="translate(270 0)">
+        <!-- White balance uses the same gain codes as the generated traces. -->
+        <g class="pipe-node" data-tap="3">
+          <rect x="244" y="14" width="144" height="62" rx="9" fill="#1e293b" stroke="#f59e0b" stroke-width="1.8"/>
+          <text x="316" y="34" text-anchor="middle" fill="#fcd34d" font-size="12" font-weight="700">spu_wb_gain</text>
+          <text y="50" text-anchor="middle" font-size="10.5" font-weight="600">
+            <tspan x="271" id="wb-r" fill="#fca5a5"></tspan>
+            <tspan x="316" id="wb-g" fill="#86efac"></tspan>
+            <tspan x="361" id="wb-b" fill="#93c5fd"></tspan>
+          </text>
+          <text x="316" y="66" text-anchor="middle" fill="#94a3b8" font-size="9.5">Q2.2 &bull; shift and add</text>
+        </g>
+
+        <!-- Keep existing Gamma and Split tap numbers stable for bookmarked views. -->
+        <g class="pipe-tap" id="pipe-tap-3" data-tap="3">
+          <line class="tap-line" x1="388" y1="45" x2="494" y2="45" stroke="#64748b" stroke-width="3" marker-end="url(#arr-cyan)"/>
+          <rect class="tap-pill" x="400" y="12" width="84" height="21" rx="10" fill="#0f172a" stroke="#64748b" stroke-width="1.2"/>
+          <text x="442" y="26" text-anchor="middle" fill="#e0f2fe" font-size="10" font-weight="700">Tap 3 &bull; AXIS</text>
+          <text x="442" y="64" text-anchor="middle" fill="#94a3b8" font-size="9.5" class="mono">stage2_wb_gain</text>
         </g>
 
         <!-- Gamma stage -->
@@ -817,12 +859,13 @@
 
         <!-- Split tap chip under spu_gamma_tone -->
         <g class="pipe-tap" id="pipe-tap-2" data-tap="2">
-          <rect class="tap-pill" x="515" y="75" width="146" height="16" rx="8" fill="#1e1b4b" stroke="#a78bfa" stroke-width="1"/>
-          <text x="588" y="86" text-anchor="middle" fill="#ddd6fe" font-size="9.2" font-weight="700">Tap 2: split_gamma (LEFT_RAW)</text>
+          <rect class="tap-pill" x="503" y="78" width="170" height="16" rx="8" fill="#1e1b4b" stroke="#a78bfa" stroke-width="1"/>
+          <text x="588" y="89" text-anchor="middle" fill="#ddd6fe" font-size="9.2" font-weight="700">Tap 2: split_gamma (LEFT_RAW)</text>
+        </g>
         </g>
 
         <!-- Animated flowing beats layer -->
-        <g id="pipe-beats-layer"></g>
+        <g id="pipe-beats-layer" pointer-events="none"></g>
       </svg>
     </div>
   </section>
@@ -896,6 +939,15 @@
       <div class="viewport-area" id="viewport-area">
         <!-- Populated dynamically by renderVideo() -->
       </div>
+      <div class="scene-meta-bar" id="stats-3a" hidden>
+        <strong>3A &middot; After WB, before Gamma</strong>
+        <span id="stats-3a-region"></span>
+        <span title="One sample per 2 by 2 block, excluding LEFT_RAW">Samples <b id="stats-3a-n"></b></span>
+        <span title="Mean of (R + 2G + B) / 4, rounded down at each sample">Mean Y <b id="stats-3a-y"></b></span>
+        <span title="Channel averages on the 0 to 255 scale">Mean R / G / B <b id="stats-3a-rgb"></b></span>
+        <span title="Samples with Y at most 15 or at least 240">Dark / bright <b id="stats-3a-clip"></b></span>
+        <span>AE feedback off</span>
+      </div>
       <div class="scene-meta-bar">
         <span id="scene-desc"></span>
         <span class="pixel-readout" id="video-pixel-readout">
@@ -953,6 +1005,8 @@
         <span class="ctrl-label">Tap</span>
         <div class="seg-group" id="tap-btns">
           <button data-tap="0">Tap 0: Bridge Out</button>
+          <button data-tap="4">Tap 4: BLC/DPC Out</button>
+          <button data-tap="3">Tap 3: WB Out</button>
           <button data-tap="1">Tap 1: Gamma Out</button>
           <button data-tap="2">Tap 2: Split Run</button>
         </div>
@@ -979,6 +1033,11 @@
       <span class="kv"><span class="k">LEFT_RAW</span><span class="v" id="bi-raw">0</span></span>
       <span class="kv"><span class="k">EOL</span><span class="v" id="bi-eol">0</span></span>
       <span class="kv" id="bi-changed-kv"><span class="k">STAGE &Delta;</span><span class="v" id="bi-delta">&mdash;</span></span>
+    </div>
+
+    <div id="blc-detail" hidden>
+      <button class="sm" id="blc-next" title="Find a pixel in frame 0 that DPC changed after black-level correction">Next DPC repair</button>
+      <span class="mono" id="blc-readout"></span>
     </div>
 
     <div class="wave-wrap">
@@ -1011,21 +1070,25 @@
   <!-- 4b. 4-bit Pin Stream (chip input) -->
   <section class="card" id="pins-card">
     <div class="card-hd">
-      <div class="card-title"><span class="num">P</span>4-bit Chip-Pin Stream (Frame 0, Real <span class="mono">.nib</span> Trace)</div>
+      <div class="card-title"><span class="num">P</span>spu_in_unpack &middot; 4-bit Chip-Pin Stream (Frame 0)</div>
       <div class="card-sub" id="pins-sub">&mdash;</div>
     </div>
     <div class="inspector-toolbar">
       <div class="ctrl-group" style="flex-wrap:wrap;">
+        <div class="seg-group" role="group" aria-label="Pin input format">
+          <button id="pins-rgb565" aria-pressed="true">RGB565</button>
+          <button id="pins-gray8" aria-pressed="false">GRAY8</button>
+        </div>
         <button class="sm" id="pins-jump-vsync">Jump VSYNC</button>
         <button class="sm" id="pins-jump-first">Jump First Pixel</button>
         <button class="sm" id="pins-jump-hblank">Jump Line-1 Blanking</button>
         <button class="sm" id="pins-jump-gap">Jump Next Stall</button>
+        <button class="sm" id="pins-prev-clock">&minus; 1 clk</button>
+        <button class="sm" id="pins-next-clock">+ 1 clk</button>
         <button class="sm" id="pins-zoom-out">&minus; Zoom</button>
         <button class="sm" id="pins-zoom-in">+ Zoom</button>
       </div>
-      <div class="ctrl-group mono" style="font-size:12px;color:#94a3b8;" id="pins-legend">
-        RGB565 = 4 nibbles/pixel, high nibble first &middot; VSYNC in vertical blanking &middot; HREF low = blanking or stall
-      </div>
+      <div class="mono" style="font-size:12px;color:#94a3b8;" id="pins-legend"></div>
     </div>
     <div class="inspector-info mono" id="pins-info-bar">
       <span class="kv"><span class="k">CLOCK</span><span class="v" id="pi-clk">0</span></span>
@@ -1033,7 +1096,10 @@
       <span class="kv"><span class="k">HREF</span><span class="v" id="pi-href">0</span></span>
       <span class="kv"><span class="k">VSYNC</span><span class="v" id="pi-vsync">0</span></span>
       <span class="kv"><span class="k">PHASE</span><span class="v" id="pi-phase">&mdash;</span></span>
-      <span class="kv"><span class="k">PIXEL</span><span class="v" id="pi-pixel">&mdash;</span></span>
+      <span class="kv"><span class="k">ASSEMBLY</span><span class="v" id="pi-held">&mdash;</span></span>
+      <span class="kv"><span class="k">NIBBLES</span><span class="v" id="pi-group">&mdash;</span></span>
+      <span class="kv"><span class="k" id="pi-source">RGB565</span><span class="v" id="pi-pixel">&mdash;</span></span>
+      <span class="v" id="pi-flags"></span>
       <span class="swatch" id="pi-swatch"></span>
     </div>
     <div class="wave-wrap">
@@ -1200,15 +1266,20 @@ window.DEMO = /*__DEMO_JSON__*/null;
   var CURVE_COLORS = { 0: "#94a3b8", 1: "#38bdf8", 2: "#22c55e", 3: "#f59e0b" };
   var FPS_BASE = 12;
 
+  function defaultTap(scene) {
+    if (scene.blc_dpc.en_blc || scene.blc_dpc.en_dpc) return 4;
+    return scene.wb_gain.some(function (g) { return g !== 4; }) ? 3 : 1;
+  }
+
   var state = {
     sceneIdx: 0,
     curve: DEMO.scenes[0].recommended_curve,
     view: "sbs",   // "sbs" | "wipe" | "split"
-    tap: 1,        // 0 = bridge out, 1 = gamma out, 2 = split run
+    tap: defaultTap(DEMO.scenes[0]),
     frame: 0,
     playing: true,
     speed: 1,
-    zoom: 3,
+    zoom: 2,
     wipePos: 0.5,
     hoverBeat: null,      // beat index in frame 0 (0..w*h-1)
     selectedBeat: 0,      // beat index in frame 0
@@ -1240,6 +1311,15 @@ window.DEMO = /*__DEMO_JSON__*/null;
 
   // Helpers
   function curScene() { return DEMO.scenes[state.sceneIdx]; }
+  function outputLabel(sel) {
+    var sc = curScene();
+    var stages = [];
+    if (sc.blc_dpc.en_blc) stages.push("BLC");
+    if (sc.blc_dpc.en_dpc) stages.push("DPC");
+    if (sc.wb_gain.some(function (g) { return g !== 4; })) stages.push("WB");
+    if (sel !== 0) stages.push(DEMO.curves[String(sel)]);
+    return stages.length ? stages.join(" + ") : "Linear (pass-through)";
+  }
 
   function decodeTdata(tapObj, idx) {
     var o = idx * 4;
@@ -1265,13 +1345,18 @@ window.DEMO = /*__DEMO_JSON__*/null;
     return { r5: r5, g6: g6, b5: b5, r8: r8, g8: g8, b8: b8 };
   }
   function activeTapObj() {
-    var sc = curScene();
-    if (state.tap === 0) return sc.taps.bridge;
-    if (state.tap === 2) return sc.taps.split;
-    return sc.taps.gamma[String(state.curve)];
+    return state.tap === 0 ? curScene().taps.bridge : activeOutTapObj();
+  }
+  function activeInTapObj() {
+    var taps = curScene().taps;
+    if (state.tap === 3) return taps.blc_dpc;
+    if (state.tap === 1) return taps.wb;
+    return taps.bridge;
   }
   function activeOutTapObj() {
     var sc = curScene();
+    if (state.tap === 4) return sc.taps.blc_dpc;
+    if (state.tap === 3) return sc.taps.wb;
     if (state.tap === 2) return sc.taps.split;
     return sc.taps.gamma[String(state.curve)];
   }
@@ -1342,7 +1427,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
     }
     if (params.tap !== undefined) {
       var t = parseInt(params.tap, 10);
-      if (t >= 0 && t <= 2) state.tap = t;
+      if (t >= 0 && t <= 4) state.tap = t;
     }
     if (params.frame !== undefined) {
       var f = parseInt(params.frame, 10);
@@ -1463,6 +1548,17 @@ window.DEMO = /*__DEMO_JSON__*/null;
     document.getElementById("wave-jump-sof").addEventListener("click", function () {
       jumpToBeat(0);
     });
+    document.getElementById("blc-next").addEventListener("click", function () {
+      var repairs = dpcRepairs(curScene());
+      if (!repairs.length) return;
+      var next = repairs.find(function (idx) { return idx > state.selectedBeat; });
+      state.playing = false;
+      state.frame = 0;
+      histDirty = true;
+      syncControls();
+      jumpToBeat(next === undefined ? repairs[0] : next);
+      renderHistogram();
+    });
     document.getElementById("wave-jump-split").addEventListener("click", function () {
       var sc = curScene();
       jumpToBeat(Math.max(0, sc.split_x - 3));
@@ -1543,7 +1639,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
     document.querySelectorAll("#tap-btns button").forEach(function (b) {
       b.classList.toggle("active", parseInt(b.getAttribute("data-tap"), 10) === state.tap);
     });
-    for (var t = 0; t < 3; t++) {
+    for (var t = 0; t <= 4; t++) {
       var g = document.getElementById("pipe-tap-" + t);
       if (g) g.classList.toggle("selected", state.tap === t);
     }
@@ -1558,11 +1654,30 @@ window.DEMO = /*__DEMO_JSON__*/null;
     document.getElementById("frame-readout").textContent = (state.frame + 1) + " / " + sc.frames;
 
     var recBadge = state.curve === sc.recommended_curve ? " (recommended)" : "";
-    document.getElementById("scene-desc").textContent = sc.description + recBadge;
+    var hasUnpack = sc.pins && sc.pins.unpack;
+    document.getElementById("pipe-stage0").textContent = hasUnpack ? "spu_in_unpack" : "general.bridge";
+    document.getElementById("pipe-stage0-format").textContent = hasUnpack ? "4-bit pins → RGB565" : "RGB888 → RGB565";
+    var cfg = sc.blc_dpc;
+    document.getElementById("pipe-blc-lbl").textContent = cfg.en_blc
+      ? "BLC offset  " + cfg.blc_offset + "  ·  G " + (2 * cfg.blc_offset) : "BLC off";
+    document.getElementById("pipe-dpc-lbl").textContent = cfg.en_dpc
+      ? "DPC threshold  " + cfg.dpc_thresh + "  ·  G " + (2 * cfg.dpc_thresh) : "DPC off";
+    var hint = sc.description + recBadge;
+    if (cfg.en_blc || cfg.en_dpc) {
+      hint = "Tap 4 shows " + (cfg.en_blc ? "black-level correction" : "") +
+        (cfg.en_blc && cfg.en_dpc ? " and " : "") + (cfg.en_dpc ? "pixel repair" : "") + " before WB.";
+    } else if (sc.recommended_curve === 0) {
+      hint = "Linear preserves the WB output. Inspect it at Tap 3.";
+    }
+    document.getElementById("scene-desc").textContent = hint;
 
     var viewLabels = { sbs: "Side-by-Side", wipe: "Wipe Slider", split: "Hardware Split (is_left_raw)" };
     document.getElementById("viewport-mode-tag").textContent = viewLabels[state.view] || state.view;
 
+    ["r", "g", "b"].forEach(function (channel, i) {
+      document.getElementById("wb-" + channel).textContent =
+        channel.toUpperCase() + " " + (sc.wb_gain[i] / 4).toFixed(2) + "×";
+    });
     document.getElementById("pipe-curve-lbl").textContent = "sel=" + state.curve + " " + DEMO.curves[String(state.curve)];
     document.getElementById("pipe-tap1-file").textContent = "stage1_gamma_sel" + state.curve;
 
@@ -1631,7 +1746,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
         tagL.textContent = "LEFT: RAW (TUSER[1]=1)";
         var tagR = document.createElement("div");
         tagR.className = "split-overlay-tag right";
-        tagR.textContent = "RIGHT: ISP sel=" + sc.recommended_curve + " (" + DEMO.curves[String(sc.recommended_curve)] + ")";
+        tagR.textContent = "RIGHT: " + outputLabel(sc.recommended_curve);
         sb.appendChild(tagL);
         sb.appendChild(tagR);
       }
@@ -1733,8 +1848,25 @@ window.DEMO = /*__DEMO_JSON__*/null;
     ctx.restore();
   }
 
+  function renderStats3A(sc) {
+    var split = state.view === "split";
+    var frames = sc.stats_3a && (split ? sc.stats_3a.split_frames : sc.stats_3a.frames);
+    var row = frames && frames[state.frame];
+    document.getElementById("stats-3a").hidden = !row;
+    if (!row) return;
+    var counts = row.accumulators;
+    var stats = row.stats;
+    document.getElementById("stats-3a-region").textContent = split ? "Right half only" : "Full frame";
+    document.getElementById("stats-3a-n").textContent = counts.n;
+    document.getElementById("stats-3a-y").textContent = stats.ae_mean;
+    document.getElementById("stats-3a-rgb").textContent =
+      [stats.awb_r_mean, stats.awb_g_mean, stats.awb_b_mean].join(" / ");
+    document.getElementById("stats-3a-clip").textContent = counts.n_lo + " / " + counts.n_hi;
+  }
+
   function renderVideo() {
     var sc = curScene();
+    renderStats3A(sc);
     var cache = spriteCache[sc.name];
     if (!cache || !cache._ready) return;
 
@@ -1757,7 +1889,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
       drawCrosshair(ctxI, sc, focusBeat, "#38bdf8");
       drawCrosshair(ctxO, sc, focusBeat, "#f59e0b");
       var capEl = document.getElementById("sbs-out-cap");
-      if (capEl) capEl.textContent = "Output: " + DEMO.curves[String(state.curve)];
+      if (capEl) capEl.textContent = "Output: " + outputLabel(state.curve);
     } else if (state.view === "wipe") {
       if (!canvasSingle.parentElement) buildViewportDom();
       var ctxW = canvasSingle.getContext("2d");
@@ -1775,7 +1907,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
       ctxW.stroke();
       drawCrosshair(ctxW, sc, focusBeat, "#f59e0b");
       var scEl = document.getElementById("single-cap");
-      if (scEl) scEl.textContent = "Interactive Wipe: Left = Input RGB565 | Right = " + DEMO.curves[String(state.curve)] + " (sel=" + state.curve + ")";
+      if (scEl) scEl.textContent = "Interactive Wipe: Left = Input RGB565 | Right = " + outputLabel(state.curve);
     } else {
       if (!canvasSingle.parentElement) buildViewportDom();
       var ctxS = canvasSingle.getContext("2d");
@@ -1795,7 +1927,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
       var spEl = document.getElementById("single-cap");
       if (spEl) {
         var note = (state.curve !== sc.recommended_curve) ? " [precomputed for recommended sel=" + sc.recommended_curve + "]" : "";
-        spEl.textContent = "Hardware Split Run: x < " + sc.split_x + " bypassed via TUSER[1]=1 | Right = " + DEMO.curves[String(sc.recommended_curve)] + " (sel=" + sc.recommended_curve + ")" + note;
+        spEl.textContent = "Hardware Split: x < " + sc.split_x + " bypassed | Right = " + outputLabel(sc.recommended_curve) + note;
       }
     }
   }
@@ -2229,10 +2361,66 @@ window.DEMO = /*__DEMO_JSON__*/null;
     }, { passive: false });
   }
 
+  // Only reconstruct the BLC intermediate for teaching. The combined output
+  // comes directly from the saved Stage 1 trace, including all DPC decisions.
+  function afterBlc(sc, index) {
+    var td = decodeTdata(sc.taps.bridge, index);
+    if (!sc.blc_dpc.en_blc || (decodeTuser(sc.taps.bridge, index) & 2)) return td;
+    var offset = sc.blc_dpc.blc_offset;
+    var rgb = rgb565ToParts(td);
+    return (Math.max(0, rgb.r5 - offset) << 11) |
+           (Math.max(0, rgb.g6 - 2 * offset) << 5) |
+            Math.max(0, rgb.b5 - offset);
+  }
+
+  var repairCache = new WeakMap();
+  function dpcRepairs(sc) {
+    if (repairCache.has(sc)) return repairCache.get(sc);
+    var indices = [];
+    if (sc.blc_dpc.en_dpc) {
+      for (var i = 0; i < sc.width * sc.height; i++) {
+        if (afterBlc(sc, i) !== decodeTdata(sc.taps.blc_dpc, i)) indices.push(i);
+      }
+    }
+    repairCache.set(sc, indices);
+    return indices;
+  }
+
+  function renderBlcDetail(sc, idx) {
+    function triple(td) {
+      var p = rgb565ToParts(td);
+      return "(" + p.r5 + "," + p.g6 + "," + p.b5 + ")";
+    }
+    var count = dpcRepairs(sc).length;
+    var next = document.getElementById("blc-next");
+    next.disabled = !count;
+    next.textContent = count ? "Next DPC repair · " + count + " in frame 0"
+      : sc.blc_dpc.en_dpc ? "No DPC repairs in frame 0" : "DPC off";
+
+    var x = idx % sc.width;
+    var center = afterBlc(sc, idx);
+    var output = decodeTdata(sc.taps.blc_dpc, idx);
+    var changed = center ^ output;
+    var channels = (changed & 0xf800 ? "R" : "") + (changed & 0x07e0 ? "G" : "") +
+                   (changed & 0x001f ? "B" : "");
+    var steps = ["RGB565 in " + triple(decodeTdata(sc.taps.bridge, idx))];
+    if (sc.blc_dpc.en_blc) steps.push("BLC " + triple(center));
+    if (sc.blc_dpc.en_dpc) {
+      if (x === 0 || x === sc.width - 1) {
+        steps.push("DPC bypass at row edge");
+      } else {
+        steps.push("L " + triple(afterBlc(sc, idx - 1)) + "  R " + triple(afterBlc(sc, idx + 1)));
+        steps.push(channels ? "DPC repaired " + channels : "DPC kept center");
+      }
+    }
+    steps.push("Out " + triple(output));
+    document.getElementById("blc-readout").textContent = steps.join("  ·  ");
+  }
+
   function updateBeatInfoBar(beatIdx) {
     var sc = curScene();
     var tap = activeTapObj();
-    var tapIn = sc.taps.bridge;
+    var tapIn = activeInTapObj();
     var tapOut = activeOutTapObj();
     var td = decodeTdata(tap, beatIdx);
     var tdHex = decodeTdataHex(tap, beatIdx);
@@ -2248,6 +2436,8 @@ window.DEMO = /*__DEMO_JSON__*/null;
     document.getElementById("bi-565").textContent = "R5=" + p.r5 + " G6=" + p.g6 + " B5=" + p.b5;
     document.getElementById("bi-888").textContent = "(" + p.r8 + "," + p.g8 + "," + p.b8 + ")";
     document.getElementById("bi-swatch").style.background = "rgb(" + p.r8 + "," + p.g8 + "," + p.b8 + ")";
+    document.getElementById("blc-detail").hidden = state.tap !== 4;
+    if (state.tap === 4) renderBlcDetail(sc, beatIdx);
 
     var sofEl = document.getElementById("bi-sof");
     sofEl.textContent = String(tu & 1);
@@ -2275,7 +2465,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
 
   function renderAxisTextDiff() {
     var sc = curScene();
-    var tapIn = sc.taps.bridge;
+    var tapIn = activeInTapObj();
     var tapOut = activeOutTapObj();
     document.getElementById("tap-file-sub").textContent = "Active waveform file: " + activeTapObj().file;
     document.getElementById("axis-in-title").textContent = "Input: " + tapIn.file;
@@ -2378,12 +2568,27 @@ window.DEMO = /*__DEMO_JSON__*/null;
     document.getElementById("files-tbody").innerHTML = fRows.join("");
 
     var sc = curScene();
+    var gainArgs = " --wb-gain " + sc.wb_gain.join(" ");
+    var cfg = sc.blc_dpc;
+    var blcArgs = " --en-blc " + cfg.en_blc + " --en-dpc " + cfg.en_dpc +
+                  " --blc-offset " + cfg.blc_offset + " --dpc-thresh " + cfg.dpc_thresh;
+    function shellArg(value) { return "'" + value.replace(/'/g, "'\\''") + "'"; }
+    var dir = rep.output_dir || "out";
+    function tracePath(tap) { return shellArg(dir + "/" + tap.file); }
+    var input = sc.source.indexOf("input:") === 0
+      ? " --input " + shellArg(sc.source.slice(6)) + " --fit " + (rep.fit || "crop")
+      : " --scene " + shellArg(sc.name);
+    input += " --width " + sc.width + " --height " + sc.height + " --frames " + sc.frames;
+    var run = "python3 -m ui" + input + blcArgs + gainArgs + " --trace-frames " +
+              sc.trace_frames + " --out " + shellArg(dir);
     var cmds = [
-      "python3 -m ui",
-      "python3 -m submodules.spu_gamma_tone run --in out/" + sc.name + "/stage0_bridge_out.axis --out /tmp/gamma_check.axis --gamma-sel " + state.curve,
-      "python3 -m general check --in out/" + sc.name + "/stage1_gamma_sel" + state.curve + ".axis",
-      "python3 -m general encode --scene " + sc.name + " --out /tmp/in.axis --nibble /tmp/pins.nib --nibble-gap-prob 0.03",
-      "python3 -m ui --serve 8765",
+      run,
+      "python3 -m submodules.spu_blc_dpc run --in " + tracePath(sc.taps.bridge) + " --out out/blc_check.axis" + blcArgs,
+      "python3 -m submodules.spu_wb_gain run --in " + tracePath(sc.taps.blc_dpc) + " --out out/wb_check.axis" + gainArgs,
+      "python3 -m submodules.spu_gamma_tone run --in " + tracePath(sc.taps.wb) + " --out out/gamma_check.axis --gamma-sel " + state.curve,
+      "python3 -m general check --in " + tracePath(sc.taps.gamma[String(state.curve)]),
+      "python3 -m general encode" + input + " --out out/in.axis --nibble out/pins.nib --nibble-gap-prob 0.03",
+      run + " --serve 8765",
     ];
     var cmdList = document.getElementById("cmd-list");
     cmdList.innerHTML = cmds.map(function (cmd, idx) {
@@ -2412,9 +2617,13 @@ window.DEMO = /*__DEMO_JSON__*/null;
     var html = [];
     for (var i = 0; i < 4; i++) {
       var u = (pipePhase + i * 0.25) % 1;
-      var x0 = 358 + u * 128;
-      var x1 = 684 + u * 128;
+      var x0 = 140 + u * 94;
+      var xBlc = 400 + u * 104;
+      var xWB = 662 + u * 94;
+      var x1 = 954 + u * 128;
       html.push('<circle cx="' + x0.toFixed(1) + '" cy="45" r="3.4" fill="#38bdf8" opacity="' + (0.4 + 0.6 * Math.sin(u * Math.PI)).toFixed(2) + '"/>');
+      html.push('<circle cx="' + xBlc.toFixed(1) + '" cy="45" r="3.4" fill="#2dd4bf" opacity="' + (0.4 + 0.6 * Math.sin(u * Math.PI)).toFixed(2) + '"/>');
+      html.push('<circle cx="' + xWB.toFixed(1) + '" cy="45" r="3.4" fill="#fbbf24" opacity="' + (0.4 + 0.6 * Math.sin(u * Math.PI)).toFixed(2) + '"/>');
       html.push('<circle cx="' + x1.toFixed(1) + '" cy="45" r="3.4" fill="' + CURVE_COLORS[state.curve] + '" opacity="' + (0.4 + 0.6 * Math.sin(u * Math.PI)).toFixed(2) + '"/>');
     }
     layer.innerHTML = html.join("");
@@ -2423,49 +2632,54 @@ window.DEMO = /*__DEMO_JSON__*/null;
   // ---------------------------------------------------------------------------
   // 4-bit chip-pin stream view (decoded from the embedded head of the .nib file)
   // ---------------------------------------------------------------------------
-  var pinsState = { start: 0, count: 64, hover: -1, decodedFor: null, info: null };
+  var pinsState = { start: 0, count: 64, hover: -1, gray: false, decodedFor: null, info: null };
+
+  function selectedPins(sc) {
+    return pinsState.gray && sc.pins_gray8 ? sc.pins_gray8 : (sc.pins || sc.pins_gray8);
+  }
 
   function decodePins(sc) {
-    if (pinsState.decodedFor === sc.name) return pinsState.info;
-    var p = sc.pins;
-    var info = { n: 0, phase: [], pixel: [], pixVal: [], firstData: -1, firstHblank: -1, vsync: -1, gaps: [] };
-    if (!p) { pinsState.decodedFor = sc.name; pinsState.info = info; return info; }
+    var p = selectedPins(sc);
+    if (pinsState.decodedFor === p && pinsState.info) return pinsState.info;
+    var info = { n: 0, phase: [], pixel: [], groups: [], held: [], values: [],
+                 firstData: -1, firstHblank: -1, vsync: -1, gaps: [] };
+    if (!p) return info;
     var hp = (p.timing && p.timing.href_pol) ? 1 : 0;
     var vp = (p.timing && p.timing.vsync_pol) ? 1 : 0;
-    var n = p.embedded_clocks;
-    info.n = n;
-    var npp = 4;
-    var pixIdx = 0, k = 0, acc = 0, groupStart = [], prevV = 0, inLine = false, lineDone = false;
-    for (var i = 0; i < n; i++) {
+    info.n = p.embedded_clocks;
+    info.npp = p.fmt === "GRAY8" ? 2 : 4;
+    var pixIdx = 0, group = "";
+    for (var i = 0; i < info.n; i++) {
       var v = (p.vsync.charCodeAt(i) - 48) ^ vp;
       var h = (p.href.charCodeAt(i) - 48) ^ hp;
-      if (v && !prevV) { if (info.vsync < 0) info.vsync = i; pixIdx = 0; k = 0; acc = 0; }
-      prevV = v;
+      if (v && info.vsync < 0) info.vsync = i;
       if (h && !v) {
         if (info.firstData < 0) info.firstData = i;
-        var nib = parseInt(p.nib.charAt(i), 16);
-        acc = (acc << 4) | nib;
-        info.phase[i] = k;
+        info.phase[i] = group.length;
         info.pixel[i] = pixIdx;
-        groupStart.push(i);
-        k += 1;
-        inLine = true;
-        if (k === npp) {
-          for (var g = 0; g < groupStart.length; g++) info.pixVal[groupStart[g]] = acc & 0xFFFF;
-          groupStart = [];
-          pixIdx += 1; k = 0; acc = 0;
-          if (pixIdx === sc.width) lineDone = true;
+        group += p.nib.charAt(i);
+        info.held[i] = group;
+        info.groups[pixIdx] = group;
+        if (group.length === info.npp) {
+          var word = parseInt(group, 16);
+          if (p.unpack) word = decodeTdata(p.unpack, pixIdx);
+          else if (p.fmt === "GRAY8") word = ((word >> 3) << 11) | ((word >> 2) << 5) | (word >> 3);
+          info.values[pixIdx] = word;
+          pixIdx += 1;
+          group = "";
         }
       } else {
+        // HREF gaps never advance the nibble index, even inside one pixel.
         info.phase[i] = -1;
         info.pixel[i] = -1;
-        if (inLine && info.firstData >= 0) {
-          if (lineDone && info.firstHblank < 0) info.firstHblank = i;
-          else if (!(pixIdx % sc.width === 0 && k === 0)) info.gaps.push(i);
-        }
+        info.held[i] = group;
+        if (group.length || pixIdx % sc.width) info.gaps.push(i);
+        else if (pixIdx === sc.width && info.firstHblank < 0) info.firstHblank = i;
       }
     }
-    pinsState.decodedFor = sc.name;
+    pinsState.start = 0;
+    pinsState.hover = info.firstData;
+    pinsState.decodedFor = p;
     pinsState.info = info;
     return info;
   }
@@ -2483,15 +2697,24 @@ window.DEMO = /*__DEMO_JSON__*/null;
     var sc = curScene();
     var card = document.getElementById("pins-card");
     if (!card) return;
-    var p = sc.pins;
+    var p = selectedPins(sc);
     if (!p) { card.style.display = "none"; return; }
     card.style.display = "";
     var info = decodePins(sc);
     var t = p.timing || {};
+    ["RGB565", "GRAY8"].forEach(function (fmt) {
+      var button = document.getElementById("pins-" + fmt.toLowerCase());
+      button.disabled = !(fmt === "GRAY8" ? sc.pins_gray8 : sc.pins);
+      button.classList.toggle("active", p.fmt === fmt);
+      button.setAttribute("aria-pressed", String(p.fmt === fmt));
+    });
+    document.getElementById("pins-legend").textContent =
+      info.npp + " active nibbles per pixel, high first · ASSEMBLY shows progress · [ ] marks the sample in the full group · " +
+      (p.fmt === "GRAY8" ? "R5 = B5 = Y >> 3, G6 = Y >> 2" : "R5 / G6 / B5");
+    document.getElementById("pi-source").textContent = p.unpack ? "GOLDEN RGB565" : "RGB565 PREVIEW";
     document.getElementById("pins-sub").textContent =
-      p.file + " \u00b7 " + p.total_clocks.toLocaleString() + " clocks total (first " + info.n +
-      " shown) \u00b7 vsync_width=" + t.vsync_width + " v_back=" + t.v_back + " h_blank=" + t.h_blank +
-      " gap_prob=" + t.gap_prob;
+      p.file + (p.unpack ? " → " + p.unpack.file : "") + " · " + info.n +
+      " clocks shown of " + p.total_clocks.toLocaleString();
 
     var maxStart = Math.max(0, info.n - pinsState.count);
     pinsState.start = Math.max(0, Math.min(maxStart, pinsState.start));
@@ -2499,6 +2722,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
     scroll.max = String(maxStart);
     scroll.value = String(pinsState.start);
     var end = Math.min(info.n, pinsState.start + pinsState.count);
+    if (pinsState.hover < pinsState.start || pinsState.hover >= end) pinsState.hover = pinsState.start;
     document.getElementById("pins-range-lbl").textContent = "Clocks " + pinsState.start + ".." + (end - 1);
 
     var canvas = document.getElementById("pins-canvas");
@@ -2519,7 +2743,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
     var nCyc = Math.max(1, end - pinsState.start);
     var cw = plotW / nCyc;
     var rows = [
-      { name: "PCLK", color: "#94a3b8", y: 10, h: 18 },
+      { name: "CLK (guide)", color: "#94a3b8", y: 10, h: 18 },
       { name: "VSYNC", color: "#f472b6", y: 36, h: 18 },
       { name: "HREF", color: "#22c55e", y: 62, h: 18 },
       { name: "PIX[3:0]", color: "#e2e8f0", y: 88, h: 26 },
@@ -2550,7 +2774,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
       ctx.beginPath(); ctx.moveTo(x0, 6); ctx.lineTo(x0, cssH - 6); ctx.stroke();
     }
 
-    // PCLK
+    // Direct mode uses the internal clock. Each .nib row represents one sample.
     var rc = rows[0];
     ctx.strokeStyle = rc.color; ctx.lineWidth = 1.5; ctx.beginPath();
     for (var j = 0; j < nCyc; j++) {
@@ -2594,7 +2818,7 @@ window.DEMO = /*__DEMO_JSON__*/null;
           ctx.fillStyle = rb.color; ctx.font = "11px monospace";
           ctx.fillText(p.nib.charAt(cm), xx + cw / 2, rb.y + rb.h / 2 + 4);
         }
-        var pv = info.pixVal[cm];
+        var pv = info.values[info.pixel[cm]];
         if (pv !== undefined) {
           var parts = rgb565ToParts(pv);
           ctx.fillStyle = "rgb(" + parts.r8 + "," + parts.g8 + "," + parts.b8 + ")";
@@ -2610,11 +2834,11 @@ window.DEMO = /*__DEMO_JSON__*/null;
     ctx.font = "10px monospace";
     for (var lm = 0; lm < nCyc; lm++) {
       var cl = pinsState.start + lm;
-      if (info.phase[cl] !== 0 || cw * 4 < 40) continue;
+      if (info.phase[cl] !== 0 || cw * info.npp < 40) continue;
       var lpx = info.pixel[cl];
-      var lpv = info.pixVal[cl];
+      var lpv = info.values[lpx];
       var label = "x=" + (lpx % sc.width) +
-        (lpv !== undefined && cw * 4 >= 76 ? " " + ("000" + lpv.toString(16).toUpperCase()).slice(-4) : "");
+        (lpv !== undefined && cw * info.npp >= 76 ? " " + ("000" + lpv.toString(16).toUpperCase()).slice(-4) : "");
       var tw = ctx.measureText(label).width + 6;
       var lx = labelW + lm * cw + 2;
       ctx.fillStyle = "rgba(11,17,32,0.85)";
@@ -2634,17 +2858,29 @@ window.DEMO = /*__DEMO_JSON__*/null;
     document.getElementById("pi-vsync").textContent = p.vsync.charAt(c);
     var ph = info.phase[c];
     var phaseTxt;
-    if (ph >= 0) phaseTxt = "nibble " + (ph + 1) + "/4";
-    else if (p.vsync.charAt(c) === "1") phaseTxt = "vertical sync";
+    if (ph >= 0) phaseTxt = "nibble " + (ph + 1) + "/" + info.npp;
+    else if (Number(p.vsync.charAt(c)) !== (p.timing.vsync_pol || 0)) phaseTxt = "vertical sync";
     else if (info.firstData < 0 || c < info.firstData) phaseTxt = "vertical back porch";
-    else if (info.gaps.indexOf(c) >= 0) phaseTxt = "stall (href low)";
+    else if (info.gaps.indexOf(c) >= 0) phaseTxt = "stall (HREF inactive)";
     else phaseTxt = "horizontal blanking";
     document.getElementById("pi-phase").textContent = phaseTxt;
+    var held = info.held[c] || "";
+    document.getElementById("pi-held").textContent = held ?
+      held + "·".repeat(info.npp - held.length) + (ph < 0 ? " (hold)" : "") : "—";
+    document.getElementById("pins-prev-clock").disabled = c <= 0;
+    document.getElementById("pins-next-clock").disabled = c >= info.n - 1;
     var sw = document.getElementById("pi-swatch");
-    if (ph >= 0 && info.pixVal[c] !== undefined) {
-      var px = info.pixel[c];
-      var pv = info.pixVal[c];
+    var px = info.pixel[c];
+    var digits = info.groups[px] || "";
+    document.getElementById("pi-group").textContent = digits ? digits.split("").map(function (digit, i) {
+      return i === ph ? "[" + digit + "]" : digit;
+    }).join(" ") : "—";
+    var flags = document.getElementById("pi-flags");
+    flags.textContent = "";
+    if (ph >= 0 && info.values[px] !== undefined) {
+      var pv = info.values[px];
       var parts = rgb565ToParts(pv);
+      if (p.unpack) flags.textContent = "SOF=" + (decodeTuser(p.unpack, px) & 1) + "  EOL=" + decodeTlast(p.unpack, px);
       document.getElementById("pi-pixel").textContent =
         "(x=" + (px % sc.width) + ", y=" + Math.floor(px / sc.width) + ") = 0x" +
         ("000" + pv.toString(16).toUpperCase()).slice(-4) + "  R5=" + parts.r5 + " G6=" + parts.g6 + " B5=" + parts.b5;
@@ -2658,6 +2894,12 @@ window.DEMO = /*__DEMO_JSON__*/null;
   function attachPinsEvents() {
     var canvas = document.getElementById("pins-canvas");
     if (!canvas) return;
+    ["rgb565", "gray8"].forEach(function (fmt) {
+      document.getElementById("pins-" + fmt).addEventListener("click", function () {
+        pinsState.gray = fmt === "gray8";
+        renderPins();
+      });
+    });
     function hitClock(ev) {
       var rect = canvas.getBoundingClientRect();
       var x = ev.clientX - rect.left;
@@ -2698,6 +2940,17 @@ window.DEMO = /*__DEMO_JSON__*/null;
       var info = decodePins(curScene());
       pinsJump(Math.max(0, info.firstData));
     });
+    function stepClock(delta) {
+      var info = decodePins(curScene());
+      pinsState.hover = Math.max(0, Math.min(info.n - 1, pinsState.hover + delta));
+      if (pinsState.hover < pinsState.start) pinsState.start = pinsState.hover;
+      if (pinsState.hover >= pinsState.start + pinsState.count) {
+        pinsState.start = pinsState.hover - pinsState.count + 1;
+      }
+      renderPins();
+    }
+    document.getElementById("pins-prev-clock").addEventListener("click", function () { stepClock(-1); });
+    document.getElementById("pins-next-clock").addEventListener("click", function () { stepClock(1); });
     document.getElementById("pins-jump-hblank").addEventListener("click", function () {
       var info = decodePins(curScene());
       if (info.firstHblank >= 0) pinsJump(info.firstHblank);

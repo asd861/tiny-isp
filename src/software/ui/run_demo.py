@@ -17,6 +17,7 @@ if _SW_ROOT not in sys.path:
 
 from general import axis, bridge, nibble, video_io, scenes
 from submodules.spu_gamma_tone import gamma_tone
+from submodules import spu_in_unpack, spu_blc_dpc, spu_wb_gain, spu_3a_stats
 from ui import build_ui
 
 
@@ -96,7 +97,8 @@ def _add_check(checks, scene_name, check_id, label, passed, detail):
     })
 
 
-def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir, manifest, checks):
+def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir, manifest, checks,
+                   wb_gain, blc_cfg):
     t0 = time.time()
     width, height = frames[0].size
     num_frames = len(frames)
@@ -112,17 +114,17 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
     sdir = os.path.join(out_dir, name)
     os.makedirs(sdir, exist_ok=True)
 
-    # Save input GIF and lossless sprite
+    # Both sides of the comparison start with the same RGB565 quantization.
+    in_beats, in_info = bridge.frames_to_beats(frames)
+    bridge_decoded = bridge.beats_to_frames(in_beats, in_info)
     input_gif = os.path.join(sdir, "input.gif")
     input_sprite = os.path.join(sdir, "input_sprite.png")
-    video_io.save_gif(frames, input_gif, fps=12)
-    video_io.save_sprite(frames, input_sprite)
+    video_io.save_gif(bridge_decoded, input_gif, fps=12)
+    video_io.save_sprite(bridge_decoded, input_sprite)
     _record_file(manifest, out_dir, input_gif, "gif")
     _record_file(manifest, out_dir, input_sprite, "sprite")
 
     # Stage 0: frames -> AXI4-Stream beats (RGB565)
-    in_beats, in_info = bridge.frames_to_beats(frames)
-    bridge_decoded = bridge.beats_to_frames(in_beats, in_info)
     quant_ref = bridge.quantize_frames(frames)
 
     # Check (a) for bridge output
@@ -183,7 +185,26 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
     axis.write_vcd(vcd_path, in_beats, max_beats=vcd_beats, stall_prob=0.25, seed=1)
     _record_file(manifest, out_dir, vcd_path, "vcd", vcd_beats)
 
-    # 4-bit chip-pin streams (camera-like DVP timing with a few random href stalls)
+    def save_stage(stage, key, label, beats, config, module=None):
+        trace = beats[:trace_beats_len]
+        stem = os.path.join(sdir, stage)
+        axis.write_trace(stem + ".axis", trace, trace_info,
+                         comments=("stage=spu_" + (module or stage.split("_", 1)[1]), config))
+        axis.write_memh(stem + ".memh", trace)
+        for ext in ("axis", "memh"):
+            _record_file(manifest, out_dir, stem + "." + ext, ext, len(trace))
+        errors = axis.check_video_stream(beats, width, height)
+        aligned = len(beats) == len(in_beats) and all(
+            a.tuser == b.tuser and a.tlast == b.tlast for a, b in zip(in_beats, beats))
+        _add_check(checks, name, key + "_framing", label + " preserves SOF, EOL and LEFT_RAW",
+                   aligned and not errors, "; ".join(errors[:2]) or "{} pixels".format(len(beats)))
+        readback, header = axis.read_trace(stem + ".axis")
+        _add_check(checks, name, key + "_readback", label + " trace and MEMH round-trip",
+                   header == trace_info and readback == trace and axis.read_memh(stem + ".memh") == trace,
+                   "{} pixels, {}".format(len(trace), config))
+
+    # Exercise the direct input with the saved pin clocks. The bridge remains
+    # an independent RGB565 reference and preserves the existing Tap 0 files.
     pin_timing = nibble.PinTiming(gap_prob=0.03, seed=7)
     trace_frames_list = frames[:trace_frames]
     pins_meta = {}
@@ -202,20 +223,14 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
             ),
         )
         _record_file(manifest, out_dir, pins_path, "nib", len(pins))
-        if pin_fmt == "RGB565":
-            expected_pin_beats = in_trace_beats  # pins carry no LEFT_RAW; in_beats has none
-            check_id, label = "h_pins_rgb565", "4-bit pins (RGB565) decode == stage0 beats"
-        else:
-            expected_pin_beats = nibble.frames_to_gray8_beats(trace_frames_list)
-            check_id, label = "h_pins_gray8", "4-bit pins (GRAY8, BT.601 Y) decode == gray8_to565(Y)"
-        try:
-            dec = nibble.nibbles_to_beats(nibble.read_nibble_trace(pins_path), width, height, fmt=pin_fmt)
-            cmp_p = axis.compare_beats(expected_pin_beats, dec, width, height, max_report=3)
-        except ValueError as exc:
-            cmp_p = ["decode error: {}".format(exc)]
+        gray = int(pin_fmt == "GRAY8")
+        dec = spu_in_unpack.process_stream(nibble.read_nibble_trace(pins_path), width, height,
+                                           fmt_gray8=gray)
+        expected_pin_beats = nibble.frames_to_gray8_beats(trace_frames_list) if gray else in_trace_beats
+        cmp_p = axis.compare_beats(expected_pin_beats, dec, width, height, max_report=3)
         active = sum(1 for (_n, h, _v) in pins if h)
         _add_check(
-            checks, name, check_id, label, not cmp_p,
+            checks, name, "h_pins_" + pin_fmt.lower(), "spu_in_unpack " + pin_fmt + " pin replay", not cmp_p,
             "exact ({} beats from {} clocks, {} idle)".format(
                 len(expected_pin_beats), len(pins), len(pins) - active
             ) if not cmp_p else "; ".join(cmp_p[:2]),
@@ -225,10 +240,44 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
             "clocks": len(pins),
             "active": active,
         }
+        del pins
+        # The trace limit controls disk usage only. Keep the rest of the video
+        # on the same direct path, building at most one more frame of pins at a time.
+        for frame in frames[trace_frames:]:
+            clocks = nibble.frames_to_nibbles([frame], fmt=pin_fmt, timing=pin_timing)
+            dec.extend(spu_in_unpack.process_stream(clocks, width, height, fmt_gray8=gray))
+        save_stage("stage0_in_unpack_" + pin_fmt.lower(), "unpack_" + pin_fmt.lower(),
+                   "Unpack " + pin_fmt, dec, "ov_mode=0 input_format=" + pin_fmt +
+                   " nibble_lsb_first=0 split_demo_en=0", module="in_unpack")
+        if gray:
+            gray_gif = os.path.join(sdir, "stage0_in_unpack_gray8.gif")
+            video_io.save_gif(bridge.beats_to_frames(dec, in_info), gray_gif, fps=12)
+            _record_file(manifest, out_dir, gray_gif, "gif")
+        else:
+            _add_check(checks, name, "unpack_full", "Direct RGB565 matches bridge on every frame",
+                       dec == in_beats, "{} pixels".format(len(dec)))
+            in_beats = dec
+        del dec
 
-    # Stage 1: spu_gamma_tone for sel 0..3
+    # Stages 1 and 2. Keep the existing bridge and gamma trace names for DV.
+    blc_desc = ("en_blc={en_blc} en_dpc={en_dpc} blc_offset={blc_offset} "
+                "dpc_thresh={dpc_thresh}").format(**blc_cfg)
+
+    def stage1(beats):
+        if blc_cfg["en_blc"] or blc_cfg["en_dpc"]:
+            return spu_blc_dpc.process_stream(beats, width, **blc_cfg)
+        return beats
+
+    blc_beats = stage1(in_beats)
+    save_stage("stage1_blc_dpc", "blc_dpc", "BLC/DPC", blc_beats, blc_desc)
+    wb_cfg = dict(gain_r=wb_gain[0], gain_g=wb_gain[1], gain_b=wb_gain[2])
+    wb_beats = spu_wb_gain.process_stream(blc_beats, **wb_cfg)
+    wb_desc = "gain_r={} gain_g={} gain_b={}".format(*wb_gain)
+    save_stage("stage2_wb_gain", "wb", "WB", wb_beats, wb_desc)
+
+    # Hardware Stage 3. Linear exposes the combined output of the enabled stages.
     for sel in range(4):
-        out_beats = gamma_tone.process_stream(in_beats, en_gamma=1, gamma_sel=sel)
+        out_beats = gamma_tone.process_stream(wb_beats, en_gamma=1, gamma_sel=sel)
         out_frames = bridge.beats_to_frames(out_beats, in_info)
 
         out_gif = os.path.join(sdir, "output_gamma_sel{}.gif".format(sel))
@@ -246,6 +295,8 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
             comments=(
                 "scene={}".format(name),
                 "stage=stage1_gamma_sel{}".format(sel),
+                blc_desc,
+                wb_desc,
                 "gamma_sel={} ({})".format(sel, gamma_tone.CURVE_NAMES[sel]),
             ),
             annotate=True,
@@ -295,10 +346,10 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
 
         # Check (e) Linear passthrough
         if sel == 0:
-            cmp_lin = axis.compare_beats(in_beats, out_beats, width, height, max_report=3)
+            cmp_lin = axis.compare_beats(wb_beats, out_beats, width, height, max_report=3)
             _add_check(
                 checks, name, "e_linear_passthrough",
-                "Linear (sel0) output == input beats",
+                "Linear (sel0) output == WB beats",
                 not cmp_lin,
                 "exact ({} beats)".format(len(out_beats)) if not cmp_lin else "; ".join(cmp_lin[:2]),
             )
@@ -306,7 +357,7 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
         # Check (f) Frame-0 LUT output == per-pixel formula process_pixel
         mismatches_f = []
         for idx in range(frame_px):
-            b_in = in_beats[idx]
+            b_in = wb_beats[idx]
             b_out = out_beats[idx]
             exp_td = b_in.tdata if (b_in.tuser & axis.TUSER_LEFT_RAW) else gamma_tone.process_pixel(b_in.tdata, sel)
             if b_out.tdata != exp_td:
@@ -322,10 +373,54 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
             "exact ({} pixels)".format(frame_px) if not mismatches_f else "; ".join(mismatches_f),
         )
 
-    # Hardware split-screen run (IS_LEFT_RAW for x < split_x)
-    split_in_beats, split_info = bridge.frames_to_beats(frames, split_x=split_x)
-    split_out_beats = gamma_tone.process_stream(split_in_beats, en_gamma=1, gamma_sel=rec_sel)
-    split_out_frames = bridge.beats_to_frames(split_out_beats, split_info)
+    # On the OTU path the input is already packed. SPLIT_X counts pairs of
+    # columns, while split_x in the viewer counts individual pixels.
+    split_in_beats = spu_in_unpack.process_stream(None, width, height, ov_mode=1, otu_beats=in_beats,
+                                                split_demo_en=1, split_x=split_x // 2)
+    split_ok = all(b.tdata == src.tdata and b.tlast == src.tlast and
+                   b.tuser == (src.tuser | (axis.TUSER_LEFT_RAW if i % width < split_x else 0))
+                   for i, (b, src) in enumerate(zip(split_in_beats, in_beats)))
+    _add_check(checks, name, "unpack_otu", "OTU route and split tags",
+               len(split_in_beats) == len(in_beats) and split_ok,
+               "SPLIT_X={} boundary={} px".format(split_x // 2, split_x))
+    split_blc = stage1(split_in_beats)
+    split_wb = spu_wb_gain.process_stream(split_blc, **wb_cfg)
+
+    # The 3A tap observes every post-WB frame independently of gamma and trace length.
+    # Keep feedback off so the selected WB gains stay fixed during playback.
+    stats_cfg = dict(ae_target_lo=96, ae_target_hi=160, prev_ae_delta=0, auto_ae_en=0)
+    stats_data = {
+        "width": width, "height": height, "split_x": split_x, "config": stats_cfg,
+        "frames": spu_3a_stats.analyze_stream(wb_beats, width, height, **stats_cfg),
+        "split_frames": spu_3a_stats.analyze_stream(split_wb, width, height, **stats_cfg),
+    }
+    stats_path = os.path.join(sdir, "stage2_3a_stats.json")
+    with open(stats_path, "w", encoding="utf-8") as f:
+        json.dump(stats_data, f, indent=2)
+    _record_file(manifest, out_dir, stats_path, "json")
+    for key, active_width in (("frames", width), ("split_frames", width - split_x)):
+        expected_n = (active_width // 2) * (height // 2)
+        counts = [row["accumulators"]["n"] for row in stats_data[key]]
+        _add_check(checks, name, "stats_samples_" + key, "3A sample count for " + key,
+                   counts == [expected_n] * num_frames,
+                   "expected {} per frame across {} frames, observed {}".format(
+                       expected_n, num_frames, sorted(set(counts))))
+    # Only the first processed column can see a different (raw) left neighbor.
+    def split_matches(i, src, corrected, out):
+        x = i % width
+        if x < split_x:
+            return corrected == src and out == src
+        if x == split_x and blc_cfg["en_dpc"] and blc_cfg["en_blc"] and blc_cfg["blc_offset"]:
+            return (corrected[1:] == src[1:] and out[1:] == src[1:] and
+                    out.tdata == spu_wb_gain.process_pixel(corrected.tdata, **wb_cfg))
+        return corrected == blc_beats[i] and out == wb_beats[i]
+
+    split_ok = len(split_in_beats) == len(split_blc) == len(split_wb) and all(
+        split_matches(i, *triple) for i, triple in enumerate(zip(split_in_beats, split_blc, split_wb)))
+    _add_check(checks, name, "wb_split", "Split bypass and processed neighbors",
+               split_ok, "split_x={} across {} frames".format(split_x, num_frames))
+    split_out_beats = gamma_tone.process_stream(split_wb, en_gamma=1, gamma_sel=rec_sel)
+    split_out_frames = bridge.beats_to_frames(split_out_beats, in_info)
 
     split_sprite = os.path.join(sdir, "split_gamma_sel{}_sprite.png".format(rec_sel))
     split_axis = os.path.join(sdir, "split_gamma_sel{}.axis".format(rec_sel))
@@ -336,6 +431,8 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
         comments=(
             "scene={}".format(name),
             "stage=split_gamma_sel{}".format(rec_sel),
+            blc_desc,
+            wb_desc,
             "split_x={}".format(split_x),
             "gamma_sel={} ({})".format(rec_sel, gamma_tone.CURVE_NAMES[rec_sel]),
         ),
@@ -403,6 +500,9 @@ def _process_scene(name, frames, source_desc, rec_sel, trace_frames_arg, out_dir
         "trace_frames": trace_frames,
         "split_x": split_x,
         "recommended_curve": rec_sel,
+        "blc_dpc": blc_cfg,
+        "wb_gain": list(wb_gain),
+        "stats_file": os.path.relpath(stats_path, out_dir).replace("\\", "/"),
         "total_beats": len(in_beats),
         "trace_beats": len(in_trace_beats),
         "pins": pins_meta,
@@ -440,6 +540,15 @@ def parse_args(argv):
     parser.add_argument("--frames", type=int, default=24, help="Number of frames per scene (default: 24)")
     parser.add_argument("--width", type=int, default=160, help="Frame width (default: 160)")
     parser.add_argument("--height", type=int, default=120, help="Frame height (default: 120)")
+    parser.add_argument("--en-blc", type=int, choices=(0, 1), default=0,
+                        help="Enable Stage 1 black-level subtraction (demo default: off)")
+    parser.add_argument("--en-dpc", type=int, choices=(0, 1), default=0,
+                        help="Enable Stage 1 horizontal spike repair (demo default: off)")
+    parser.add_argument("--blc-offset", type=int, choices=range(32), metavar="0..31", default=0)
+    parser.add_argument("--dpc-thresh", type=int, choices=range(32), metavar="0..31", default=6)
+    parser.add_argument("--wb-gain", type=int, nargs=3, metavar=("R", "G", "B"),
+                        default=(4, 4, 4), choices=range(16),
+                        help="Q2.2 RGB gain codes 0..15 applied before gamma (default: 4 4 4)")
     parser.add_argument("--fit", choices=list(video_io.FIT_MODES), default="crop",
                         help="Aspect-ratio handling for --input videos (default: crop)")
     parser.add_argument("--trace-frames", default="2", help="Frames to save in .axis/.memh traces, or 'all' (default: 2)")
@@ -515,14 +624,19 @@ def main(argv=None):
     manifest = []
     checks = []
     scenes_meta = []
+    blc_cfg = dict(en_blc=args.en_blc, en_dpc=args.en_dpc,
+                   blc_offset=args.blc_offset, dpc_thresh=args.dpc_thresh)
 
     print("Running tiny-isp pipeline for {} scene(s) -> {}".format(len(jobs), out_dir))
     for name, frames, source_desc, rec_sel in jobs:
+        if args.en_blc or args.en_dpc or tuple(args.wb_gain) != (4, 4, 4):
+            rec_sel = gamma_tone.GAMMA_LINEAR
         print("  - {}: {} frames, {}x{}, rec_curve={} ({})...".format(
             name, len(frames), frames[0].size[0], frames[0].size[1],
             rec_sel, gamma_tone.CURVE_NAMES[rec_sel]
         ))
-        meta = _process_scene(name, frames, source_desc, rec_sel, args.trace_frames, out_dir, manifest, checks)
+        meta = _process_scene(name, frames, source_desc, rec_sel, args.trace_frames, out_dir,
+                              manifest, checks, wb_gain=args.wb_gain, blc_cfg=blc_cfg)
         scenes_meta.append(meta)
 
     passed_count = sum(1 for c in checks if c["pass"])
@@ -530,6 +644,8 @@ def main(argv=None):
     all_pass = (failed_count == 0)
 
     report = {
+        "output_dir": os.path.normpath(args.out).replace(os.sep, "/"),
+        "fit": args.fit,
         "all_pass": all_pass,
         "total_checks": len(checks),
         "passed_checks": passed_count,

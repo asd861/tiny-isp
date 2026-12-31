@@ -8,7 +8,7 @@
 | :---- | :---- |
 | `ui/__init__.py` | Package exports (`build_ui`, `run_demo`) |
 | `ui/__main__.py` | CLI entry point enabling `python3 -m ui [...]` |
-| `ui/run_demo.py` | Orchestrates `general` and `submodules.spu_gamma_tone`, writes `.axis`/`.memh`/`.vcd`/`.gif`/sprites/`report.json`, runs checks `(a)`–`(g)`, optionally serves `out/` over HTTP |
+| `ui/run_demo.py` | Runs the bridge reference, Stage 0 unpacker, BLC/DPC, WB, 3A statistics and gamma, writes traces, statistics, sprites, GIFs and a verification report, optionally serves `out/` over HTTP |
 | `ui/build_ui.py` | Packs sprites (base64 PNG), frame-0 `.axis` tap streams, 4×64 LUTs, SHA-256 manifest, and checks into `window.DEMO` inside `template.html` |
 | `ui/template.html` | Dark-theme offline single-file HTML/CSS/JS viewer (zero CDN or external network dependencies) |
 | `ui/spec.md` | This specification |
@@ -34,6 +34,9 @@ Run from `src/software/`:
 | `--input PATH [...]` | `None` | Load user GIF, PNG directory, Y4M, still image, or (with `ffmpeg`) MP4/MOV/MKV/AVI/WEBM |
 | `--fit crop\|stretch\|pad` | `crop` | Aspect-ratio handling for `--input` videos |
 | `--frames N` | `24` | Number of frames per scene |
+| `--en-blc` / `--en-dpc` | `0` / `0` | The UI enables each correction independently. Both default to 1 in the standalone Golden. |
+| `--blc-offset` / `--dpc-thresh` | `0` / `6` | Unsigned 5-bit codes for R/B. The G channel uses twice each code. |
+| `--wb-gain R G B` | `4 4 4` | RGB gain codes (0–15) before gamma. Enabling Stage 1 or using non-unity WB selects Linear for the initial view. |
 | `--width W` / `--height H` | `160` / `120` | Frame dimensions in pixels |
 | `--trace-frames K\|all` | `2` | Number of frames written to `.axis`/`.memh` trace files |
 | `--quick` | `False` | Fast smoke run: 1 scene (`night_street`), 8 frames |
@@ -44,7 +47,8 @@ Run from `src/software/`:
 
 `ui/build_ui.py` injects `window.DEMO = {...}` directly into `template.html`:
 
-- `scenes[]`: per-scene metadata (`name`, `label`, `description`, `width`, `height`, `frames`, `trace_frames`, `split_x`, `recommended_curve`), base64 PNG data URIs for `input_sprite`, `output_sprites["0".."3"]`, `split_sprite`, and compact frame-0 beat payloads read back **from the `.axis` files** (`taps.bridge`, `taps.gamma["0".."3"]`, `taps.split`).
+- Each `scenes[]` entry includes geometry, source, `blc_dpc` settings, `wb_gain`, recommended curve, PNG sprites and frame-0 data from the saved `.axis` files (`taps.bridge`, `taps.blc_dpc`, `taps.wb`, `taps.gamma["0".."3"]`, `taps.split`).
+- The report's `scenes[].stats_file` points to `<scene>/stage2_3a_stats.json`. The viewer embeds that file as `scenes[].stats_3a`. It includes `width`, `height`, `split_x`, `config`, and one [3A result](../submodules/spu_3a_stats/spec.md) per video frame in both `frames` and `split_frames`, even when `--trace-frames` limits the saved pixel traces. The viewer hides the readout for older reports without this field.
 - `curves`: `names` map (`0..3`) and exact `luts` (`4 × 64` integer lists from `build_lut6`).
 - `report`: full `report.json` contents (`all_pass`, `checks[]`, `files[]` with byte sizes and SHA-256 digests).
 
@@ -61,25 +65,37 @@ tiny_isp_demo.html#scene=night_street&curve=2&view=split&tap=1&frame=0&beat=0
 | `scene` | scene name | Select active scene |
 | `curve` | `0`–`3` | Select tone curve (`0`=Linear, `1`=sRGB, `2`=Night Vision, `3`=High-Contrast S) |
 | `view` | `sbs` \| `wipe` \| `split` | Side-by-side, wipe slider, or real hardware `IS_LEFT_RAW` split-screen run |
-| `tap` | `0` \| `1` \| `2` | Waveform inspector tap (`0`=bridge out, `1`=gamma out, `2`=split run) |
+| `tap` | `0` to `4` | Waveform inspector tap (`0`=bridge out, `4`=BLC/DPC out, `3`=WB out, `1`=gamma out, `2`=split run) |
 | `frame`, `beat` | integer | Jump to specific frame index and beat index |
 
-### 5. Self-Checking Verification Properties (`(a)`–`(g)`)
+Tap 4 provides **Next DPC repair**. It pauses on frame 0 and visits pixels where the Stage 1 output differs from the BLC-only value. The inspector reconstructs the intermediate BLC values for the three input pixels and reads the output from the saved trace.
 
-Every `python3 -m ui` run enforces all seven checks per scene:
+### 5. Self-Checking Verification Properties
+
+Every run checks the following properties per scene.
 
 - `(a)` `general.axis.check_video_stream` returns `[]` for bridge output, all 4 gamma outputs, and the split run.
 - `(b)` `beats_to_frames(frames_to_beats(f))` equals `quantize_frames(f)` pixel-for-pixel.
 - `(c)` Re-encoding decoded gamma frames matches the gamma `Beat` stream.
 - `(d)` Reading back every written `.axis` and `.memh` trace matches the in-memory `Beat` list.
-- `(e)` `gamma_sel = 0` (Linear) output beats equal input beats.
+- `(e)` `gamma_sel = 0` (Linear) output beats equal the WB output.
+- BLC/DPC and WB preserve framing and sidebands. Each stage's saved traces must match the Python output. The split run preserves the original left side. The first processed column may differ from the ordinary run because DPC sees a raw left neighbor.
+- The 3A tap samples even columns on even rows and skips `LEFT_RAW` pixels. Every frame must yield `width × height / 4` samples in the full run and `width × height / 8` in the half-width split run.
 - `(f)` Frame-0 `process_stream` (LUT16) output equals per-pixel `process_pixel` formula.
 - `(g)` Hardware split run leaves every pixel with `x < split_x` completely unchanged.
 - `(h)` The 4-bit chip-pin streams (`pins_in_rgb565.nib`, `pins_in_gray8.nib`, camera-like DVP timing with random stalls) read back from disk decode to the expected beats: RGB565 pins equal the stage-0 beats; GRAY8 pins equal `gray8_to565(BT.601 Y)`.
 
 ### 5.1 4-bit Chip-Pin Stream Panel
 
-The **P** panel draws the first 3000 pin clocks of frame 0, read back from `pins_in_rgb565.nib`: `PCLK`, `VSYNC`, `HREF`, `PIX[3:0]`, and a `PIXEL` row that colors every nibble with the RGB565 pixel it belongs to. Buttons jump to the vsync pulse, the first pixel, the first horizontal blanking, and the next random stall; hovering a clock shows its phase (vertical sync / back porch / nibble k of 4 / blanking / stall) and the decoded pixel.
+Panel **P** shows up to 3000 pin clocks of frame 0 from `pins_in_rgb565.nib` or `pins_in_gray8.nib`. The clock is a sampling guide. Each HREF-active clock supplies four bits. Use the single-clock controls to inspect **ASSEMBLY** during active samples and gaps. **NIBBLES** shows the whole group with the current digit in brackets. **GOLDEN RGB565** and the SOF/EOL labels come from the matching `stage0_in_unpack_*.axis` file for completed groups. An older report without that file displays a preview.
+
+The format buttons change only this inspector. The full-color pipeline uses the [Stage 0](../submodules/spu_in_unpack/spec.md) RGB565 output, checked against the original bridge trace. The separate split run passes packed video through the OTU input at `SPLIT_X = width / 4` and bypasses processing on the left half. Gray8 output can be viewed in `stage0_in_unpack_gray8.gif`. Only the requested trace frames are saved as numeric data.
+
+### 5.2 3A frame statistics
+
+The readout under the video follows playback and the frame slider. Side-by-side and wipe views use the full frame. Hardware split uses only the processed right half of the split run. At 160 × 120 the sample count therefore changes from 4,800 to 2,400.
+
+The tap observes WB output before gamma. Changing the tone curve leaves the 3A values unchanged. Mean Y and mean R, G and B use a 0–255 scale. Dark and bright counts include samples with Y ≤ 15 and Y ≥ 240, respectively. The model sets `auto_ae_en=0` and `prev_ae_delta=0` for both runs so these measurements never change the selected gains.
 
 ### 6. Offline Constraints & Robustness
 

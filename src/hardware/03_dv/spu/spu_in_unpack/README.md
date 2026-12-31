@@ -1,5 +1,55 @@
 # `spu_in_unpack` — Verification
 
-> **Status:** Placeholder. Nothing is implemented in this folder yet.
+用 Icarus Verilog 验证 [Stage 0 RTL](../../../01_rtl/spu/spu_in_unpack/spu_in_unpack.v)。[硬件规格附录 A](../../../00_spec/spu/spu_in_unpack.md)包含同一组输入的逐拍预期。
 
-Unit testbench for `01_rtl/spu/spu_in_unpack`, checked against golden traces from `src/software/` where available.
+## 复现
+
+在本目录下运行 `python -B run.py`。需要 Python、Pillow 以及 PATH 中的 `iverilog` 和 `vvp`。
+
+[`run.py`](run.py) 先按 Verilog-2005 检查可编译性，再用 SystemVerilog 编译自检平台。每次都用 [Python Golden](../../../../software/submodules/spu_in_unpack/in_unpack.py) 和[向量生成器](../../../../software/submodules/spu_in_unpack/rtl_vectors.py)重建 `src/software/out/unpack_rtl/`。日志是 `work/sim.log`，波形是 `work/unpack_limits.vcd`。只有第一组 4 × 4 样例记录波形，长帧只做逐拍核对。
+
+## 可复现的随机时序
+
+另可运行 `python -B run.py --extended`。此项用种子 42，将两种格式、两种半字节顺序和 HREF、VSYNC 各两种极性全部交叉，16 组均遍历对应的全部输入码并随机插入空拍与等待。直连共 526,336 个像素。再从 OTU 连发 256 帧 512 × 4 图案，逐帧使用分屏码 0～255，故意在帧首接收后改动配置，检查实际边界仍取该帧首值。每 32 帧覆盖全部 65,536 个 RGB565 字。每次交付的 19 位均对照 Golden，另按列号和帧号独立检查重打的原图标记和数据。
+
+专项结果保存在 `work/extended.log`，独立于基线回放。总共 272 帧、1,050,624 个像素。列号为 10 位无符号，分界码 8 位无符号，扩为 9 位的像素边界 0～510 后比较。连续直连输入导致整条流水线积压的检查见[压力实测](../spu_pipeline/PRESSURE.md)。
+
+对按向量参数编译好的 `tb_spu_in_unpack`，在原有 `vvp` 命令里加入 `+random_ready +seed=7`。种子是 1～4,294,967,295 的十进制整数。相同向量和种子产生相同的时序。可把种子改成 42 或 2026，观察同一帧像素在不同拍到达。原有 `run.py` 继续使用固定的基准时序。
+
+- **直连 RGB565 和 Gray8** 使用独立的输入空拍和输出暂停序列。只在 VSYNC 无效时插入额外空拍，保持原帧同步脉冲连续。下游暂停不改变输入计划。若下一像素将要拼完而旧像素仍在输出槽，就让下游在本拍接收。晚一拍才接收的溢出故障由 [协议测试](tb_unpack_protocol.sv) 单独注入。
+- **OTU** 可在两个完整像素之间随机插入空拍。一个字已经置为有效时，即使下游长时间暂停，该字也保持到握手成功。
+- **检查** 在指定种子时让首像素至少等待一拍，确保每轮都检查帧首被阻塞的行为。每个有效输出拍都核对全部 19 位。至少 1,024 个像素的随机用例还要求实际出现多拍连续阻塞和行尾阻塞。
+
+`PASS random timing` 中的 `accepted` 和 `delivered` 分别统计写入和交付的完整像素。`gaps` 只计额外插入的空拍，原始向量自带的空拍不计入。`stalls` 只计输出有效且下游未就绪的拍，`max_stall` 是最长连续阻塞拍数。`sof_stalls`、`eol_stalls` 分别统计帧首、行尾被阻塞的拍。`forced_ready` 记录直连为防止下一像素溢出而提前结束暂停的次数。
+
+## 从第一个像素看拼接和交付
+
+若已安装 Surfer，可在本目录运行 `surfer work/unpack_limits.vcd -c first_pixels.sucl`。[信号设置](first_pixels.sucl)把光标放在 450 ns。每个上升沿采样一次，复位释放后的第一个上升沿编号为 0。时间表使用约 24 MHz 测试时钟，VCD 时间单位为 1 ps。
+
+| 采样沿 | 时间 | 上升沿前 | 上升沿后 |
+| ---: | ---: | :--- | :--- |
+| 4～6 | 270.829～354.161 ns | `href=1`，先后送入 A、B、C | `phase` 依次为 1、2、3，`partial` 依次为 00A、0AB、ABC |
+| 7 | 395.827 ns | `href=0`，本拍无数据 | 继续保留 `phase=3` 和 `partial=ABC` |
+| 8 | 437.493 ns | D 到达，`push=1`，`out_fire=0` | `m_axis_tvalid=1`，输出 `ABCD`，`tuser=3`，列号变为 1 |
+| 9 | 479.159 ns | `out_fire=1`，下游取走首像素 | `m_axis_tvalid=0`，已收第二个像素的第一组 0，`phase=1` |
+| 24 | 1104.149 ns | 第一行末尾的 4 到达 | 输出 `1234` 和 `tlast=1`，内部坐标已是下一行的 (0,1) |
+
+**如何读 450 ns 的光标。** 此时输出寄存器中是刚拼好的首像素。`tuser=3` 表示帧首和原图两位都为 1。此时 `out_fire=1` 表示若一直保持到下个上升沿，下游就能取走该像素。把光标移到 480 ns，可以看到输出已经无效。数据位即使仍显示 ABCD，也不能重复计入。
+
+## 验证覆盖
+
+[`tb_spu_in_unpack.sv`](tb_spu_in_unpack.sv) 对直连输入逐拍读取 `*_in.memh` 的低 6 位，布局为 `{data[3:0], href, vsync}`。OTU 输入按握手推进，输出对照 `*_out.memh`。OTU 字和输出字都是 19 位，布局为 `{EOL, LEFT_RAW, SOF, RGB565}`。每次上升沿先检查旧字和交付，再在下降沿检查新字、相位、行列及输出占用。测试平台独立统计收齐数，不用 DUT 的 `push` 决定期望值。
+
+| 场景 | 检查内容 |
+| :--- | :--- |
+| 7 组 4 × 4 | 彩色、灰度两种位序，OTU 暂停后同拍取旧字和写新字，直连与 OTU 在分屏码为零时均清除原图标记 |
+| 4 组全码遍历 | 两种位序分别遍历 65,536 个 RGB565 码和 256 个灰度码。四组覆盖四种同步极性组合，分屏边界等于行宽 |
+| 3 组 160 × 120 视频 | 每组使用日落视频前两帧。直连沿用演示中的随机空拍，OTU 加入可复现的随机输入空拍和下游暂停 |
+| 9 组尺寸边界 | 直连 RGB565、直连 Gray8、OTU 各跑 4 × 1020、1020 × 4、1020 × 1020，覆盖分屏码 254、255、末列、末行及回零 |
+
+正常流共 23 组、26 帧、3,392,576 个像素。以下两组另行统计。
+
+- [协议与故障保护](tb_unpack_protocol.sv)在正常期限前一拍、同拍和晚一拍恢复接收，检查故障沿、未选输入为未知值、分屏从关闭到开启及边界从 0 到 255 的切换、半包和行尾复位。14 次预期故障包括零尺寸、直连溢出和帧标记错误。应满足 `写入 181 = 交付 179 + 复位清除 2`。
+- [与 BLC/DPC 联调](tb_unpack_blc.sv)经 OTU 和直连各送 16 个像素，检查中间接口及第二级输出。分屏码为 1，黑电平偏置为 3，坏点门限为 6。第一行完整输出应为 `3ABCD 20000 000A8 40171`。OTU 用例还要求下游暂停传回入口。
+
+**验证范围。** 测试平台直接驱动前台配置，没有接入 CRU、PMU 或真实摄像头。整机仍需验证 Shadow 复制、96 拍帧间消隐、断电隔离、直连持续供数时的接收能力和故障后的系统恢复。这里的时钟周期仅用于功能仿真。

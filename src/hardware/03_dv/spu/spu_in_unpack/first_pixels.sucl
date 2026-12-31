@@ -1,0 +1,32 @@
+# Input pin samples and the first registered RGB565 pixel. Times are in ps.
+variable_add tb_spu_in_unpack.dut.clk
+variable_add tb_spu_in_unpack.tick
+variable_add tb_spu_in_unpack.dut.vsync
+variable_add tb_spu_in_unpack.dut.href
+variable_add tb_spu_in_unpack.dut.direct_pix_in
+variable_add tb_spu_in_unpack.dut.phase
+variable_add tb_spu_in_unpack.dut.partial
+variable_add tb_spu_in_unpack.dut.push
+variable_add tb_spu_in_unpack.dut.m_axis_tdata
+variable_add tb_spu_in_unpack.dut.m_axis_tuser
+variable_add tb_spu_in_unpack.dut.m_axis_tlast
+variable_add tb_spu_in_unpack.dut.m_axis_tvalid
+variable_add tb_spu_in_unpack.dut.m_axis_tready
+variable_add tb_spu_in_unpack.dut.out_fire
+variable_add tb_spu_in_unpack.dut.col_cnt
+variable_add tb_spu_in_unpack.dut.row_cnt
+variable_add tb_spu_in_unpack.dut.stream_fault
+item_focus b
+item_set_format Unsigned
+item_focus f
+item_set_format Unsigned
+item_focus o
+item_set_format Unsigned
+item_focus p
+item_set_format Unsigned
+item_unfocus
+zoom_to 230000 550000
+marker_set_at 395827 Gap
+marker_set_at 437493 Store
+marker_set_at 479159 Take
+cursor_set 450000

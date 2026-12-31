@@ -1,116 +1,59 @@
-# `spu_blc_dpc` Design Specification
+# `spu_blc_dpc` Python Golden Model
 
-> **Status:** Spec Ready (implementation stub in `blc_dpc.py`)  
-> **Hardware block:** `SPU` Stage 1 (`PD_ISP`), 0 multipliers, 0 line buffers, `II = 1`  
-> **Registers:** `ISP_EN[0]=en_blc` (`0x06`), `ISP_EN[1]=en_dpc` (`0x06`), `BLC_OFFSET[4:0]` (`0x08`), `DPC_THRESH[4:0]` (`0x09`) — all shadow registers latched on `SOF`.
+[硬件设计规格](../../../hardware/00_spec/spu/spu_blc_dpc.md)定义了 SPU Stage 1 的接口、计算规则和行尾时序。这里说明如何调用 [Golden](blc_dpc.py)、使用[命令行工具](__main__.py)、[生成测试向量](vectors.py)和运行[软件测试](tests/)。
 
-### File List
+### Python API
 
-| File | Description |
-| :---- | :---- |
-| `spu_blc_dpc.v` | Planned synthesizable RTL for SPU Stage 1 (`PD_ISP`): BLC subtraction + 1×3 horizontal spike DPC |
-| `submodules/spu_blc_dpc/__init__.py` | Package exports (`STATUS = "planned"`, `process_stream`) |
-| `submodules/spu_blc_dpc/blc_dpc.py` | Golden-model API stub matching the AXI4-Stream `Beat` contract |
-| `submodules/spu_blc_dpc/spec.md` | This specification |
-| `submodules/spu_blc_dpc/tests/__init__.py` | Test package initializer |
+从 [`submodules.spu_blc_dpc`](__init__.py) 导入以下函数。
 
-### 1. Functional Description
-
-This module removes dark-current floor bias (black level) and suppresses isolated single-pixel salt-and-pepper noise (hot or dead pixels) along each horizontal scan line without storing any full rows of video.
-
-- **Function 1 — Black Level Correction (BLC):** Subtracts a programmable constant dark offset from the red, green, and blue channels, clamping underflows to zero so true shadows remain clean black instead of wrapping around.
-- **Function 2 — 1×3 Horizontal Dead-Pixel Correction (DPC):** Holds a sliding window of three horizontally adjacent pixels (left neighbor, center pixel, right neighbor). If the center pixel is strictly brighter than both neighbors by more than a threshold, or strictly darker than both neighbors by more than a threshold (a same-sign isolated spike), it is replaced with the average of the left and right neighbors. Normal step edges between dark and bright regions are left untouched.
-- **Function 3 — Edge Protection & Split-Screen Bypass:** The first and last pixels of every row are never modified by the 3-pixel filter, preventing wrap-around artifacts across rows. When both features are disabled or the split-screen raw flag is set, pixels pass through unchanged while preserving timing alignment.
-
-### 2. Parameters and Interface Signals
-
-#### 2.1 Parameters
-
-| Parameter | Default Value | Description |
-| :---- | :---- | :---- |
-| `DATA_W` | `16` | RGB565 pixel data width (`{R[4:0], G[5:0], B[4:0]}`) |
-| `USER_W` | `2` | AXI4-Stream sideband width (`{is_left_raw, sof}`) |
-| `BLC_W` | `5` | Black-level offset bit width (`0..31`) |
-| `TH_W` | `5` | DPC spike threshold bit width (`0..31`) |
-
-#### 2.2 Interface Signals
-
-| Signal | Direction | Width | Description |
-| :---- | :---- | :---- | :---- |
-| `clk` | input | 1 | System / `clk_opp` clock |
-| `rst_n` | input | 1 | Active-low reset |
-| `cfg_en_blc` | input | 1 | Shadow `ISP_EN[0]` (`0x06`): `1` = enable BLC |
-| `cfg_en_dpc` | input | 1 | Shadow `ISP_EN[1]` (`0x06`): `1` = enable 1×3 DPC |
-| `cfg_blc_offset` | input | 5 | Shadow `BLC_OFFSET[4:0]` (`0x08`): R/B subtraction amount (G uses `<< 1`) |
-| `cfg_dpc_thresh` | input | 5 | Shadow `DPC_THRESH[4:0]` (`0x09`): R/B spike threshold (G uses `<< 1`) |
-| `s_axis_tdata` | input | 16 | Incoming RGB565 pixel `{R[4:0], G[5:0], B[4:0]}` |
-| `s_axis_tvalid` | input | 1 | Upstream beat valid |
-| `s_axis_tready` | output | 1 | Backpressure to upstream |
-| `s_axis_tuser` | input | 2 | `[0]` = `SOF`, `[1]` = `IS_LEFT_RAW` |
-| `s_axis_tlast` | input | 1 | `EOL` (last pixel of row) |
-| `m_axis_tdata` | output | 16 | BLC/DPC-corrected RGB565 pixel |
-| `m_axis_tvalid` | output | 1 | Downstream beat valid |
-| `m_axis_tready` | input | 1 | Downstream ready |
-| `m_axis_tuser` | output | 2 | Aligned passthrough of `s_axis_tuser` |
-| `m_axis_tlast` | output | 1 | Aligned passthrough of `s_axis_tlast` |
-
-### 3. Input Data Layout
-
-- **Input data:** One RGB565 pixel per AXI4-Stream Video beat, frame-major, row-major, left-to-right.
-- **Storage format:** `tdata[15:11] = R[4:0]`, `tdata[10:5] = G[5:0]`, `tdata[4:0] = B[4:0]`; `tuser[0] = SOF`; `tuser[1] = IS_LEFT_RAW`; `tlast = EOL`.
-- **Transfer protocol:** Standard AXI4-Stream Video (`tvalid && tready`).
-- **Input data layout diagram:**
-```text
-s_axis_tdata[15:0]: | R[4:0] (15:11) | G[5:0] (10:5) | B[4:0] (4:0) |
-s_axis_tuser[1:0]:  | IS_LEFT_RAW (1) | SOF (0) |     s_axis_tlast: | EOL |
+```python
+process_stream(beats, width, en_blc=1, en_dpc=1, blc_offset=0, dpc_thresh=6)
 ```
 
-### 4. Output Data Layout
+| 参数 | 类型和取值 |
+| :--- | :--- |
+| `beats` | 按行排列的 [Beat](../../general/axis.py) 序列。16 位 RGB565，`tuser[0]` 为 SOF，`tuser[1]` 为 LEFT_RAW，`tlast` 为 EOL |
+| `width` | 正整数。每行末像素须置 EOL，SOF 只能出现在行首。项目帧宽为 4 到 1020 的 4 的倍数 |
+| `en_blc`、`en_dpc` | 分别控制黑电平校正和坏点修复，取整数 0 或 1 |
+| `blc_offset`、`dpc_thresh` | 偏置和门限均取整数 0 到 31。绿色通道在函数内翻倍 |
 
-- **Output data:** Identical RGB565 geometry, beat count, `tuser`, and `tlast` framing as input.
-- **Storage format:** `m_axis_tdata[15:0] = {R'[4:0], G'[5:0], B'[4:0]}`.
-- **Transfer protocol:** Registered AXI4-Stream Video (`m_axis_tvalid && m_axis_tready`).
-- **Alignment note:** Because the 1×3 window centers on `p1` (delayed 1 pixel behind incoming `p2`), RTL drains the final pixel of each row (`eol`) cleanly without cross-row bleeding and preserves exact `SOF`/`EOL`/`IS_LEFT_RAW` alignment.
+### Python Golden 使用说明
 
-### 5. Computation Process
+从 `src/software/` 运行。输入为完整行组成的 `Beat(tdata, tuser, tlast)` 序列，可传列表或迭代器。返回新列表，输入不变。每次调用使用固定参数。需要逐帧修改参数时，每帧调用一次。这里只处理已被接收的像素。时钟和背压由 [RTL 仿真](../../../hardware/03_dv/spu/spu_blc_dpc/README.md)检查。仿真脚本调用 `vectors.write_rtl_vectors(directory)`，在 `out/blc_rtl/` 生成输入、期望结果和每帧配置，返回像素数和帧数。
 
-#### Complete Module Block Diagram
+```python
+from general.axis import Beat
+from submodules.spu_blc_dpc import process_stream
 
-```mermaid
-flowchart LR
-    IN["s_axis (RGB565)\np2 + tuser/tlast"] --> CFG["SOF Shadow Latch\nen_blc, en_dpc, blc, th"]
-    IN --> BLC["Stage S0: BLC\nR'=max(0,R-blc)\nG'=max(0,G-2*blc)\nB'=max(0,B-blc)"]
-    CFG --> BLC
-    BLC --> SHIFT["1x3 Shift Register\np0 <- p1 <- p2_blc\n(track col==0, eol)"]
-    SHIFT --> DPC["Stage S1: 1x3 DPC\nsame-sign spike detect\nreplace with (p0+p2)>>1"]
-    CFG --> DPC
-    DPC --> MUX["Edge / LEFT_RAW\nBypass Mux"]
-    MUX --> OUT["m_axis (RGB565)\naligned tuser/tlast"]
+row = [Beat(r << 11, int(i == 0), int(i == 3))
+       for i, r in enumerate([13, 31, 15, 15])]
+out = process_stream(row, width=4, en_blc=1, en_dpc=1, blc_offset=3, dpc_thresh=6)
+assert [beat.tdata >> 11 for beat in out] == [10, 11, 12, 12]
 ```
 
-- **Stage 1 (Pipeline S0 — BLC Subtraction):**
-  - **Input data:** Unpacked unsigned channels `R ∈ [0..31]`, `G ∈ [0..63]`, `B ∈ [0..31]`, `blc = cfg_blc_offset ∈ [0..31]`.
-  - **Computation:** When `active_en_blc == 1` and `is_left_raw == 0`:
-    - `R_blc = max(0, R - blc)` (5-bit unsigned, floor at 0)
-    - `G_blc = max(0, G - (blc << 1))` (6-bit unsigned, floor at 0)
-    - `B_blc = max(0, B - blc)` (5-bit unsigned, floor at 0)
-    - Otherwise pass `(R, G, B)` unchanged.
-  - **Output data:** `p2_blc = {R_blc[4:0], G_blc[5:0], B_blc[4:0]}` shifted into the 1×3 window.
-- **Stage 2 (Pipeline S1 — 1×3 Horizontal Same-Sign Spike DPC):**
-  - **Input data:** Post-BLC sliding window `(p0, p1, p2)` where `p1` is the center pixel under evaluation; thresholds `th_rb = active_dpc_thresh`, `th_g = active_dpc_thresh << 1`.
-  - **Computation:** Evaluated **independently per channel** using widened unsigned arithmetic (7-bit for G, 6-bit for R/B) to avoid overflow:
-    - Edge bypass: if `col(p1) == 0` or `eol(p1) == 1` or `active_en_dpc == 0` or `is_left_raw(p1) == 1`, output `p1` unchanged.
-    - Hot spike test: `is_hot = (p1 > p0 + th) && (p1 > p2 + th)`
-    - Dead spike test: `is_dead = (p1 + th < p0) && (p1 + th < p2)`
-    - Replacement: if `is_hot || is_dead`, `out = (p0 + p2) >> 1` (floored integer average, exact 6-bit/7-bit sum shifted right by 1); else `out = p1`.
-  - **Output data:** `m_axis_tdata = {R_out[4:0], G_out[5:0], B_out[4:0]}` with `p1`'s `tuser`/`tlast`.
+1. 红色通道减去 3，得到 `[10, 28, 12, 12]`。负值取 0。
+2. 中心值 28 比左右两边分别高 18 和 16，均严格大于门限 6。输出为 `(10 + 12) >> 1 = 11`。只要一边的差值刚好等于门限，就保留原值。
+3. 下一个窗口用 `[28, 12, 12]`。前一步修好的 11 只写到输出，不能反馈给邻居。每行第一个和最后一个像素仍做 BLC，跳过 DPC。
 
-#### Rough Area Estimate (SKY130)
+分屏左侧 `LEFT_RAW` 像素直接输出原值，同时以原值参与相邻窗口。因此分屏右侧第一列的输出可能与整幅处理不同。之后的列没有这个差异。
 
-- **Flip-flops:** ~62–72 FF (`2 × 16` for `p0, p1` shift regs + `2 × 3` sideband + `16 + 3 + 1` output stage + `12` shadow config + `1` `col_is_zero` flag).
-- **Combinational:** 3 subtracters + 6 threshold comparators + 3 shift-add averages (`(p0 + p2) >> 1`). Zero multipliers, zero SRAMs.
+| 运算 | R/B 范围 | G 范围 | 位宽与保护 |
+| :--- | :--- | :--- | :--- |
+| 像素减偏置 | −31 到 31 | −62 到 63 | 分别用 6/7 位有符号差或先比较再减，负值钳到 0 |
+| 像素加门限 | 0 到 62 | 0 到 125 | 分别用 6/7 位无符号数比较，避免窄位回绕 |
+| 左右邻居之和 | 0 到 62 | 0 到 126 | 分别用 6/7 位无符号数求和，再右移 1 位舍去余数 |
 
-#### Planned DV Vectors & Tests
+Golden 和独立 CLI 默认开启两项校正，偏置为 0，门限为 6，取自寄存器复位值。通用 UI 默认旁路这两项校正。在 `src/software/` 运行以下命令可显式启用它们。
 
-- Directed 16×4 test: flat field + single hot pixel + single dead pixel + legitimate vertical step edge (must NOT be altered) + row-start (`col==0`) and row-end (`eol==1`) spikes (must NOT be altered) + BLC underflow saturation + `LEFT_RAW` passthrough.
-- Golden vectors saved as `.axis`/`.memh` under `vectors/` when implemented.
+```sh
+python -m unittest discover -s submodules/spu_blc_dpc/tests -t . -v
+python -m submodules.spu_blc_dpc.vectors
+python -m ui --input out/blc_dpc/input/sensor_faults --en-blc 1 --en-dpc 1 --blc-offset 3 --dpc-thresh 6 --out out/blc_dpc
+python -m submodules.spu_blc_dpc run --in out/blc_dpc/sensor_faults/stage0_bridge_out.axis --out out/blc_dpc/check.axis --blc-offset 3 --dpc-thresh 6 --memh
+```
+
+- `out/blc_dpc/vectors/` 含普通与分屏两套 16×4 输入和期望结果，格式为 `.axis` 与 `.memh`。偏置 2、门限 6，涵盖平坦区域、亮点、暗点、正常边缘、行首行尾及下溢。
+- `out/blc_dpc/input/sensor_faults/` 含 24 帧合成视频。每帧预留亮度空间后增加 RGB565 偏置 `(3,6,3)`，再注入 239 个固定亮点或暗点。偏置 3 用于抵消这次注入，真实传感器需要单独标定。
+- 打开 `out/blc_dpc/tiny_isp_demo.html`，选择 `0 Linear` 和 `Tap 4`。点击 `Next DPC repair` 查看首帧修正位置。第一个位于 `(12,0)`，从 `0xFFFF` 变成 `0x18E9`。首帧共 250 个位置至少有一个通道被 DPC 改动，其中 235 个是注入位置，另有 4 个注入位置未改动、15 个未注入位置被改动。该统计只表示数值是否改变。
+- 对比 `check.memh` 与 `sensor_faults/stage1_blc_dpc.memh` 可验证独立入口与 UI 的结果一致。UI 默认只保存前两帧的数值文件，使用 `--trace-frames all` 可导出全部帧。
+- [联合与穷举向量](extended_vectors.py)由[增强仿真入口](../../../hardware/03_dv/spu/spu_blc_dpc/run_extended.py)生成到 `out/blc_extended/`。`input.memh`、`expected.memh` 与 `config.memh` 对应 1,024 对配置 × 两种分屏状态的 2,048 帧。`channel_5.bin` 和 `channel_6.bin` 按门限码、左、右、中心依次递增，每个结果占一字节。中心值变化最快。两份二进制参考合计 9 MiB。详见[检查方法与实测计数](../../../hardware/03_dv/spu/spu_blc_dpc/README.md)。

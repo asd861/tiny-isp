@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>四模块流水线联调 · tiny-isp</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#183647;--muted:#526c7a;--edge:#d5e2e6;--sea:#006a62;--orange:#b44d14;--x:50%;--y:50%}
+body{margin:0;background:#f1f6f8;color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1240px;padding:22px;margin:auto}
+header,.row,nav,.point,figcaption,.metrics{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,figcaption,.row{justify-content:space-between}
+small,p,.sub,footer{color:var(--muted)}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(22px,3vw,30px);letter-spacing:-.5px}h2{font-size:17px}
+.brand{font:700 13px ui-monospace,Consolas,monospace;letter-spacing:1px;color:var(--sea)}
+.badge{background:#d9f4e9;color:#085843;border-radius:20px;padding:6px 15px;font-weight:650}
+.badge.bad{background:#ffe7dc;color:#963516}
+header p{margin-top:4px}
+section,figure,nav,.point{background:white;border:1px solid var(--edge);border-radius:12px}
+nav{margin:16px 0 12px;padding:12px}
+button,select{border:1px solid #b6ccd2;color:var(--ink);background:#fff;font:inherit;border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover{background:#eef8fa}button:disabled{cursor:default;opacity:.45}
+button:focus-visible,canvas:focus-visible,input:focus-visible{outline:3px solid #e79545;outline-offset:2px}
+#play{background:var(--sea);color:white;border-color:var(--sea);min-width:84px}
+input[type=range]{accent-color:var(--sea);flex:1;min-width:90px;cursor:pointer}
+#frame{min-width:98px;text-align:center;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+figure{padding:11px}figcaption{margin-bottom:8px;gap:1px 6px}
+figcaption b{font-size:15px}figcaption small{font:12px ui-monospace,Consolas,monospace}
+figure:nth-child(3){border-color:#29968b;box-shadow:inset 0 0 0 1px #29968b}
+.image{position:relative;background:#e2eced;border-radius:6px;overflow:hidden}
+canvas{width:100%;display:block;cursor:crosshair;image-rendering:pixelated}
+.image::after{position:absolute;content:"";width:11px;height:11px;border:1.5px solid white;box-shadow:0 0 0 1.5px #0c2434;border-radius:50%;left:var(--x);top:var(--y);transform:translate(-50%,-50%);pointer-events:none}
+.pixel{display:block;font:600 14px/1.6 ui-monospace,Consolas,monospace;color:var(--sea);margin:8px 0 4px}
+.sub{font-size:13px}.bad{color:#a83e1c}
+.point{padding:10px 14px;margin:12px 0;gap:6px 12px}
+.point p{flex:1 1 270px;font-size:14px}
+section{padding:15px 18px}
+.feedback{display:grid;grid-template-columns:1.1fr 1fr;gap:25px;align-items:center;margin-top:10px}
+.metrics{gap:8px;justify-content:space-between}
+.metric{padding:8px 10px;background:#f1f6f8;border-radius:7px;flex:1;min-width:73px}
+.metric b{display:block;line-height:1.1;font-size:25px;color:var(--sea);margin-top:4px}
+#mean{color:var(--orange)}
+#decision{margin:8px 0 4px;color:var(--ink);font-weight:600}
+svg{display:block;width:100%;background:#f5f8f9;border-radius:8px;cursor:pointer}
+#legend{font-size:13px;margin-top:5px}
+details,footer{margin-top:12px;font-size:13px}details{border-top:1px solid var(--edge);padding-top:9px}
+summary{cursor:pointer;color:var(--sea)}details p{margin-top:6px}
+@media(max-width:930px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.feedback{grid-template-columns:1fr;gap:10px}input[type=range]{min-width:220px}}
+@media(max-width:650px){main{padding:12px}.grid{gap:7px}body{font-size:14px}figure{padding:7px}figcaption b{font-size:14px}.pixel{font-size:12px}nav{gap:6px}nav input{order:9;flex-basis:100%}button,select{padding:5px 9px}.point p{flex-basis:100%}section{padding:11px}.metric{padding:5px 6px}.metric b{font-size:22px}}
+</style>
+<main>
+<header>
+  <div><div class="brand">tiny-isp　/　SPU</div><h1>四模块流水线联调</h1><p id="meta"></p></div>
+  <div class="badge" id="status" role="status">正在解码仿真记录…</div>
+</header>
+<nav aria-label="逐帧回放">
+  <button id="prev">上一帧</button><button id="play">播放</button><button id="next">下一帧</button>
+  <output id="frame"></output><input type="range" id="seek" min="0" value="0" aria-label="选择帧">
+  <button id="jump">跳到突亮帧</button>
+</nav>
+<div class="grid">
+  <figure><figcaption><b>① 输入解包</b><small>RTL</small></figcaption><div class="image"><canvas aria-label="输入解包像素"></canvas></div>
+    <output class="pixel"></output><p class="sub" id="unpacked"></p></figure>
+  <figure><figcaption><b>② 黑电平与坏点</b><small>RTL</small></figcaption><div class="image"><canvas aria-label="黑电平和坏点修复像素"></canvas></div>
+    <output class="pixel"></output><p class="sub" id="corrected"></p></figure>
+  <figure><figcaption><b>③ 白平衡输出</b><small>RTL</small></figcaption><div class="image"><canvas aria-label="白平衡输出像素"></canvas></div>
+    <output class="pixel"></output><p class="sub" id="balanced"></p></figure>
+  <figure><figcaption><b>末级参考图</b><small>Python Golden</small></figcaption><div class="image"><canvas aria-label="Python 参考像素"></canvas></div>
+    <output class="pixel"></output><p class="sub" id="diff"></p></figure>
+</div>
+<div class="point">
+  <b id="position"></b><p id="sample"></p><button id="peak">定位校正最明显的点</button>
+  <button id="first" hidden>定位首个差异</button>
+</div>
+<section>
+  <div class="row"><h2>④ 3A 统计与下一帧曝光</h2><span id="compare" class="sub"></span></div>
+  <div class="feedback">
+    <div>
+      <div class="metrics">
+        <div class="metric"><small>本帧偏置</small><b id="old"></b></div>
+        <div class="metric"><small>本帧均值</small><b id="mean"></b></div>
+        <div class="metric"><small>下帧偏置</small><b id="bias"></b></div>
+      </div>
+      <p id="decision"></p><p id="stats" class="sub"></p><p id="gains" class="sub"></p>
+    </div>
+    <div>
+      <svg id="graph" viewBox="0 0 530 136" role="img" aria-label="平均亮度和目标范围随帧编号的变化">
+        <g id="bands" fill="#c6eadd"></g>
+        <path d="M35 12H515 M35 66H515 M35 120H515" stroke="#a9c3ca" stroke-dasharray="3,4"/>
+        <g fill="#54717c" font-size="12" text-anchor="end"><text x="29" y="16">255</text><text x="29" y="70">128</text><text x="29" y="124">0</text></g>
+        <polyline id="curve" stroke-linejoin="round" fill="none" stroke="#00766b" stroke-width="2.6"/>
+        <line id="guide" y1="9" y2="123" stroke="#c26827" stroke-width="1.2" stroke-dasharray="3,3"/>
+        <circle id="current" r="5" fill="#c85a20" stroke="white" stroke-width="1.5"/>
+      </svg>
+      <p id="legend"></p>
+    </div>
+  </div>
+  <details><summary>怎样读这组结果？</summary>
+    <p>前三张图分别使用 rtl_unpack.memh、rtl_blc.memh、rtl_wb.memh 中实际握手的像素。第四张使用 Python 的 wb.memh。末级比较检查每个像素的 RGB565 和三个标记位，标记对应帧首、原图区域、行尾。</p>
+    <p>① 把输入组装成 RGB565。② 扣除黑电平，再用左右邻居判断孤立的亮暗点。③ 分别缩放红、绿、蓝。点击任意画面，四个白圈会同时定位同一坐标。下方依次列出十六进制像素和红、绿、蓝原始码，最大值为 31、63、31。</p>
+    <p>④ 观察白平衡已交付的像素，抽取偶数行、偶数列且未标为原图的点。每点先把三种颜色扩展到 8 位，按 (红 + 2 × 绿 + 蓝) ÷ 4 向下取整，再求整帧均值。rtl_stats.memh 的 52 位结果与 config.json 的参考值逐帧对比。比例码 64 表示四分之一，最高码 255 包含全部过亮或过暗的情况。</p>
+    <p>启用自动曝光时，白平衡使用上一帧给出的偏置，首帧从 0 开始。每级偏置改变 0.25 倍数字增益，偏置限制在 −8～+7。按一次“下一帧”，可核对刚才的下帧偏置是否传给本帧。</p>
+  </details>
+</section>
+<footer>数据来自本地仿真。帧号和坐标从 0 开始，回放速度为每秒 4 帧。可用键盘左右方向键逐帧查看。</footer>
+</main>
+<script>
+const data=@PIPELINE_DATA@;
+const $=id=>document.getElementById(id);
+const rows=data.rows, w=data.width, h=data.height, last=rows.length-1;
+const canvases=Array.from(document.querySelectorAll('canvas'));
+const contexts=canvases.map(canvas=>{canvas.width=w; canvas.height=h; return canvas.getContext('2d',{willReadFrequently:true})});
+const labels=document.querySelectorAll('.pixel');
+const signed=n=>n>0?'+'+n:String(n);
+const count=n=>n.toLocaleString('zh-CN');
+const mismatch=r=>r.expected.some((v,j)=>v!==r.measured[j]);
+const px=j=>last?35+480*j/last:275, py=v=>120-108*v/255;
+let i=0, timer=null, point=rows[0].peak, ready=false;
+const sprites=data.sheets.map(src=>{const image=new Image();image.src='data:image/png;base64,'+src;return image});
+$('seek').max=last;
+$('jump').hidden=!(data.builtIn && w===160 && h===120 && last>=12);
+$('meta').textContent=data.mode.toUpperCase()+'　·　'+w+' × '+h+'　·　'+rows.length+' 帧　·　'+count(w*h*rows.length)+' 个输出像素';
+$('curve').setAttribute('points',rows.map((r,j)=>[px(j),py(r.measured[0])].join(',')).join(' '));
+rows.forEach(({cfg},j)=>{
+  const band=document.createElementNS('http://www.w3.org/2000/svg','rect');
+  const left=j===0?35:(px(j-1)+px(j))/2, right=j===last?515:(px(j)+px(j+1))/2;
+  band.setAttribute('x',left);band.setAttribute('width',right-left);
+  band.setAttribute('y',py(cfg.ae_target_hi));
+  band.setAttribute('height',Math.max(1,py(cfg.ae_target_lo)-py(cfg.ae_target_hi)));
+  $('bands').appendChild(band);
+});
+function inspect(p){
+  const x=p%w,y=Math.floor(p/w), row=rows[i];
+  point=p;
+  document.documentElement.style.setProperty('--x',100*(x+.5)/w+'%');
+  document.documentElement.style.setProperty('--y',100*(y+.5)/h+'%');
+  $('position').textContent='同一像素 ('+x+', '+y+')';
+  contexts.forEach((ctx,j)=>{
+    const rgb=ctx.getImageData(x,y,1,1).data;
+    const r=rgb[0]>>3,g=rgb[1]>>2,b=rgb[2]>>3;
+    const hex=((r<<11)|(g<<5)|b).toString(16).toUpperCase().padStart(4,'0');
+    labels[j].textContent='0x'+hex+' · '+r+' / '+g+' / '+b;
+    if(j===2){
+      const luma=(rgb[0]+2*rgb[1]+rgb[2])>>2;
+      const why=x<row.raw?'原图区域，跳过统计':(x%2||y%2)?'行或列为奇数，跳过统计':'行列均为偶数，计入统计';
+      $('sample').textContent='白平衡后亮度 '+luma+'。'+why+'。点击任意图可换点。';
+    }
+  });
+}
+function show(index){
+  if(!ready) return;
+  i=Math.min(last,Math.max(0,index));
+  const r=rows[i], c=r.cfg, [mean,high,low,red,green,blue,bias]=r.measured;
+  contexts.forEach((ctx,j)=>ctx.drawImage(sprites[j],0,i*h,w,h,0,0,w,h));
+  $('seek').value=i;$('frame').textContent='帧 '+i+' / '+last;
+  $('prev').disabled=i===0;$('next').disabled=i===last;
+  $('unpacked').textContent=r.raw?'左侧 '+r.raw+' 列保留原图':'RGB565 · 全幅处理';
+  $('corrected').textContent='较解包改变 '+count(r.blcCount)+' 点';
+  $('balanced').textContent='较上一级改变 '+count(r.wbCount)+' 点';
+  $('diff').textContent='与白平衡输出相差 '+count(r.errors)+' 点';
+  $('diff').classList.toggle('bad',r.errors>0);
+  $('first').hidden=!r.errors;$('peak').disabled=!r.blcCount;
+  $('old').textContent=signed(r.previous);$('mean').textContent=mean;$('bias').textContent=signed(bias);
+  $('compare').classList.toggle('bad',mismatch(r));
+  $('compare').textContent=mismatch(r)?'3A 与 Golden 不一致，参考值 '+r.expected.join(' / '):'3A · 52 位与 Golden 一致';
+  const reason=!c.auto_ae_en?'自动曝光已关闭':!r.samples?'本帧没有有效样本':
+    mean<c.ae_target_lo?'本帧偏暗':mean>c.ae_target_hi?'本帧偏亮':'亮度在目标范围内';
+  const change=bias-r.previous;
+  $('decision').textContent=reason+'，下帧偏置'+(!c.auto_ae_en?'清零':change===0?'保持不变':change===1?'加 1':change===-1?'减 1':'变为 '+signed(bias))+'。';
+  $('stats').textContent='采样 '+count(r.samples)+' 点　·　RGB 均值 '+[red,green,blue].join(' / ')+'　·　过亮 / 过暗码 '+high+' / '+low;
+  const gains=[c.gain_r,c.gain_g,c.gain_b].map(code=>((c.auto_ae_en?Math.min(15,Math.max(1,code+r.previous)):code)/4).toFixed(2));
+  $('gains').textContent='黑电平 '+(c.en_blc?c.blc_offset:'关闭')+'　·　坏点阈值 '+(c.en_dpc?c.dpc_thresh:'关闭')+'　·　'+(c.en_wb?'本帧 RGB 增益 '+gains.join(' / ')+' 倍':'白平衡旁路');
+  $('guide').setAttribute('x1',px(i));$('guide').setAttribute('x2',px(i));
+  $('current').setAttribute('cx',px(i));$('current').setAttribute('cy',py(mean));
+  $('legend').textContent='折线为逐帧平均亮度，绿色区域为目标范围 '+c.ae_target_lo+'～'+c.ae_target_hi+'。点击曲线可跳帧。';
+  inspect(point);
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='播放'}
+function seek(j){stop();show(j)}
+$('prev').onclick=()=>seek(i-1);$('next').onclick=()=>seek(i+1);
+$('seek').oninput=e=>seek(+e.target.value);$('jump').onclick=()=>seek(12);
+$('play').onclick=()=>{
+  if(!ready||!last)return;
+  if(timer)return stop();
+  if(i===last)show(0);
+  $('play').textContent='暂停';
+  timer=setInterval(()=>{show(i+1);if(i===last)stop()},250);
+};
+$('peak').onclick=()=>{if(ready){stop();inspect(rows[i].peak)}};
+$('first').onclick=()=>{stop();inspect(rows[i].first)};
+$('graph').onclick=e=>{
+  const box=e.currentTarget.getBoundingClientRect();
+  seek(Math.round(((e.clientX-box.left)*530/box.width-35)*last/480));
+};
+canvases.forEach(canvas=>canvas.onclick=e=>{
+  if(!ready)return;
+  stop();
+  const box=canvas.getBoundingClientRect();
+  const x=Math.max(0,Math.min(w-1,Math.floor((e.clientX-box.left)*w/box.width)));
+  const y=Math.max(0,Math.min(h-1,Math.floor((e.clientY-box.top)*h/box.height)));
+  inspect(y*w+x);
+});
+document.addEventListener('keydown',e=>{
+  if(e.target===$('seek')||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();seek(i+(e.key==='ArrowRight'?1:-1))}
+});
+Promise.all(sprites.map(img=>img.decode())).then(()=>{
+  ready=true;
+  const bad=rows.filter(r=>r.errors||mismatch(r));
+  $('status').classList.toggle('bad',bad.length>0);
+  $('status').textContent=bad.length?bad.length+' 帧存在差异':'全部帧 · 末级像素、标记和 3A 一致';
+  $('play').disabled=$('seek').disabled=!last;
+  show(bad.length?rows.indexOf(bad[0]):0);
+}).catch(error=>{
+  $('status').classList.add('bad');$('status').textContent='回放失败，请重新生成文件。';console.error(error);
+});
+</script>
+</html>
