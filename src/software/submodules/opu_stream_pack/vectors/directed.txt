@@ -1,0 +1,17 @@
+# RGB565  tuser  tlast  RGB-high  RGB-low  Gray-high  Gray-low
+0000      3      0      0000      0000     00         00
+FFFF      2      0      FFFF      FFFF     FF         FF
+ABCD      0      0      ABCD      DCBA     79         97
+F81F      0      1      F81F      F18F     00         00
+01E0      2      0      01E0      0E10     3C         C3
+0200      2      0      0200      0020     41         14
+03E0      0      0      03E0      0E30     7D         D7
+0400      0      1      0400      0040     82         28
+05E0      2      0      05E0      0E50     BE         EB
+0600      2      0      0600      0060     C3         3C
+07E0      0      0      07E0      0E70     FF         FF
+1234      0      1      1234      4321     45         54
+FFE0      2      0      FFE0      0EFF     FF         FF
+07FF      2      0      07FF      FF70     FF         FF
+001F      0      0      001F      F100     00         00
+F800      0      1      F800      008F     00         00
