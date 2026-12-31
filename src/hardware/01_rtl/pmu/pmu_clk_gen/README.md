@@ -1,5 +1,5 @@
 # `pmu_clk_gen` — RTL
 
-> **Status:** Placeholder. Nothing is implemented in this folder yet.
+> **Status:** Implemented in `pmu_clk_gen.v`; passes `03_dv/pmu/pmu_clk_gen`.
 
-Spec: `../../../00_spec/pmu/pmu_clk_gen.md` (planned)
+Spec: `../../../00_spec/pmu/pmu_clk_gen/pmu_clk_gen.md`

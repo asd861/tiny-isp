@@ -80,6 +80,7 @@ module cru #(
     output wire       cfg_nibble_lsb_first,
     output wire       cfg_wake_irq_en,
     output wire       cfg_cam_xclk_en,
+    output wire       cfg_cam_xclk_sel,
     // 0x03 - 0x05
     output wire [7:0] cfg_motion_thresh,
     output wire [7:0] cfg_frame_w_div4,
@@ -197,6 +198,7 @@ module cru #(
         .cfg_nibble_lsb_first (cfg_nibble_lsb_first),
         .cfg_wake_irq_en      (cfg_wake_irq_en),
         .cfg_cam_xclk_en      (cfg_cam_xclk_en),
+        .cfg_cam_xclk_sel     (cfg_cam_xclk_sel),
         .cfg_motion_thresh    (cfg_motion_thresh),
         .cfg_frame_w_div4     (cfg_frame_w_div4),
         .cfg_frame_h_div4     (cfg_frame_h_div4),

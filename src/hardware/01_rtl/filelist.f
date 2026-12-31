@@ -13,3 +13,6 @@ spu/spu_blc_dpc/spu_blc_dpc.v
 spu/spu_wb_gain/spu_wb_gain.v
 spu/spu_3a_stats/spu_3a_stats.v
 spu/spu_pipeline/spu_pipeline.v
+common/clk_gate.v
+pmu/pmu_clk_gen/pmu_clk_gen.v
+pmu/pmu.v

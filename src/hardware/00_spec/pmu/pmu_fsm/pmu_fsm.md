@@ -139,6 +139,7 @@ stateDiagram-v2
 - Because the timer starts from 0 on entry, a sleep lasts exactly `(cfg_watch_period_cfg + 1) × 2^WATCH_SCALE_W` clocks, or longer if the domains need more time to switch off.
 - `frame_start` comes at least 96 clocks after the last data of the previous frame (rule of `in_mux`), so `stats_done` of a frame always comes before the next `frame_start`.
 - A soft reset switches `otu_on` to 0 for a few clocks, which restarts the watch period, because the camera part has lost its reference frame.
+- A soft reset clears `frame_busy`, because the image part drops its frame; a following `force_sleep` does not wait for the rest of it.
 - If the video stops in the middle of a frame, `frame_busy` stays 1. The host then writes `force_sleep` = 1 together with `soft_rst` = 1 to reach `SLEEP`.
 - In `VIDEO_DIRECT_STREAM` the host sends data at the chip clock. It should therefore select a fixed level in `SLEEP`, wait until the level is reached, and only then start; with the automatic level the clock changes shortly after the start. A drop of `cap_energy_ok` also changes the clock.
 - With a fixed level, the sleep time scales with the clock: the same period is eight times shorter at OPP3 than at OPP0.

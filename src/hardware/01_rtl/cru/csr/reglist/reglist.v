@@ -64,6 +64,7 @@ module reglist #(
     output reg        cfg_nibble_lsb_first,
     output reg        cfg_wake_irq_en,
     output reg        cfg_cam_xclk_en,
+    output reg        cfg_cam_xclk_sel,
     // 0x03 - 0x05
     output reg  [7:0] cfg_motion_thresh,
     output reg  [7:0] cfg_frame_w_div4,
@@ -148,9 +149,9 @@ module reglist #(
              cfg_auto_wake_en, cfg_fmt_gray8, cfg_ov_mode}       <= 6'b0_10000;
             {cfg_watch_period_cfg, cfg_dvfs_auto_en,
              cfg_force_opp_sel}                                  <= 8'h04;
-            {cfg_cam_xclk_en, cfg_wake_irq_en, cfg_nibble_lsb_first,
-             cfg_vsync_pol, cfg_href_pol, cfg_pclk_pol,
-             cfg_pclk_en}                                        <= 7'h01;
+            {cfg_cam_xclk_sel, cfg_cam_xclk_en, cfg_wake_irq_en,
+             cfg_nibble_lsb_first, cfg_vsync_pol, cfg_href_pol,
+             cfg_pclk_pol, cfg_pclk_en}                          <= 8'h01;
             cfg_motion_thresh                                    <= 8'h10;
             cfg_frame_w_div4                                     <= 8'h28;
             cfg_frame_h_div4                                     <= 8'h1E;
@@ -168,9 +169,9 @@ module reglist #(
                     {cfg_watch_period_cfg, cfg_dvfs_auto_en,
                      cfg_force_opp_sel} <= pwdata;
                 ADDR_CAM_IF_CFG:
-                    {cfg_cam_xclk_en, cfg_wake_irq_en, cfg_nibble_lsb_first,
-                     cfg_vsync_pol, cfg_href_pol, cfg_pclk_pol,
-                     cfg_pclk_en} <= pwdata[6:0];
+                    {cfg_cam_xclk_sel, cfg_cam_xclk_en, cfg_wake_irq_en,
+                     cfg_nibble_lsb_first, cfg_vsync_pol, cfg_href_pol,
+                     cfg_pclk_pol, cfg_pclk_en} <= pwdata;
                 ADDR_MOTION_THRESH: cfg_motion_thresh <= pwdata;
                 ADDR_FRAME_W_DIV4:  cfg_frame_w_div4  <= pwdata;
                 ADDR_FRAME_H_DIV4:  cfg_frame_h_div4  <= pwdata;
@@ -334,7 +335,7 @@ module reglist #(
                 prdata = {cfg_watch_period_cfg, cfg_dvfs_auto_en,
                           cfg_force_opp_sel};
             ADDR_CAM_IF_CFG:
-                prdata = {1'b0, cfg_cam_xclk_en, cfg_wake_irq_en,
+                prdata = {cfg_cam_xclk_sel, cfg_cam_xclk_en, cfg_wake_irq_en,
                           cfg_nibble_lsb_first, cfg_vsync_pol, cfg_href_pol,
                           cfg_pclk_pol, cfg_pclk_en};
             ADDR_MOTION_THRESH: prdata = cfg_motion_thresh;

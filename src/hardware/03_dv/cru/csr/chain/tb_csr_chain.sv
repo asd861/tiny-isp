@@ -49,7 +49,7 @@ module tb_csr_chain;
   logic [1:0] cur_state = '0, cur_vid = '0;
   logic       vdd_ok = 1'b0, cap_ok = 1'b0;
 
-  wire [6:0] c00;  wire [7:0] c01;  wire [6:0] c02;  wire [7:0] c03, c04, c05, c06, c07;
+  wire [6:0] c00;  wire [7:0] c01;  wire [7:0] c02, c03, c04, c05, c06, c07;
   wire [4:0] c08, c09;  wire [3:0] c0a, c0b, c0c;  wire [5:0] c0d;  wire [7:0] c0e, c0f;
   wire       soft_rst_pulse, motion_irq;
 
@@ -83,6 +83,7 @@ module tb_csr_chain;
     .cfg_force_opp_sel(c01[1:0]), .cfg_dvfs_auto_en(c01[2]), .cfg_watch_period_cfg(c01[7:3]),
     .cfg_pclk_en(c02[0]), .cfg_pclk_pol(c02[1]), .cfg_href_pol(c02[2]), .cfg_vsync_pol(c02[3]),
     .cfg_nibble_lsb_first(c02[4]), .cfg_wake_irq_en(c02[5]), .cfg_cam_xclk_en(c02[6]),
+    .cfg_cam_xclk_sel(c02[7]),
     .cfg_motion_thresh(c03), .cfg_frame_w_div4(c04), .cfg_frame_h_div4(c05),
     .cfg_en_blc(c06[0]), .cfg_en_dpc(c06[1]), .cfg_en_wb(c06[2]), .cfg_en_gamma(c06[3]),
     .cfg_en_sharp(c06[4]), .cfg_split_demo_en(c06[5]), .cfg_fx_mode(c06[7:6]),
@@ -95,7 +96,7 @@ module tb_csr_chain;
 
   wire [7:0] cfg_o [0:15];
   assign cfg_o[0]  = {1'b0, c00};  assign cfg_o[1]  = c01;
-  assign cfg_o[2]  = {1'b0, c02};  assign cfg_o[3]  = c03;
+  assign cfg_o[2]  = c02;          assign cfg_o[3]  = c03;
   assign cfg_o[4]  = c04;          assign cfg_o[5]  = c05;
   assign cfg_o[6]  = c06;          assign cfg_o[7]  = c07;
   assign cfg_o[8]  = {3'b0, c08};  assign cfg_o[9]  = {3'b0, c09};
@@ -171,7 +172,7 @@ module tb_csr_chain;
   initial begin
     RST  = '{8'h10, 8'h04, 8'h01, 8'h10, 8'h28, 8'h1E, 8'h1F, 8'h28,
              8'h00, 8'h06, 8'h04, 8'h04, 8'h04, 8'h05, 8'h60, 8'hA0};
-    MASK = '{8'h7F, 8'hFF, 8'h7F, 8'hFF, 8'hFF, 8'hFF, 8'hFF, 8'hFF,
+    MASK = '{8'h7F, 8'hFF, 8'hFF, 8'hFF, 8'hFF, 8'hFF, 8'hFF, 8'hFF,
              8'h1F, 8'h1F, 8'h0F, 8'h0F, 8'h0F, 8'h3F, 8'hFF, 8'hFF};
     for (int i = 0; i < 6; i++) st_in[i] = 8'h00;
   end

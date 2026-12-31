@@ -1,14 +1,14 @@
 # `pmu_clk_gen` Design Specification
 
-> **Block:** `PMU` (power domain `PD_AON`) · **Status:** spec final, RTL planned
+> **Block:** `PMU` (power domain `PD_AON`) · **Status:** RTL implemented, simulated in VCS
 
 ### File List
 
 | File | Description |
 | :---- | :---- |
-| `01_rtl/pmu/pmu_clk_gen/pmu_clk_gen.v` | (planned) Clock speed, clock switching, camera clock and reset synchronizer, submodule of `PMU` |
-| `01_rtl/common/clk_gate.v` | (planned) Clock-gate wrapper, used three times |
-| `03_dv/pmu/pmu_clk_gen/` | (planned) VCS testbench |
+| `01_rtl/pmu/pmu_clk_gen/pmu_clk_gen.v` | Clock speed, clock switching, camera clock and reset synchronizer, submodule of `PMU` |
+| `01_rtl/common/clk_gate.v` | Clock-gate wrapper, used three times |
+| `03_dv/pmu/pmu_clk_gen/` | `tb_pmu_clk_gen.sv` (min and max sets), `run_vcs.sh` (`CELLS=1` uses the library cell) |
 
 ### 1. Functional Description
 
@@ -36,6 +36,7 @@ None.
 | isp_clk_en | input | 1 | `clk_en` of the image part, from `pmu_pwr_seq` (changes with `clk_opp`) |
 | otu_req | input | 1 | From `pmu_fsm`: the camera part is wanted |
 | cfg_cam_xclk_en | input | 1 | From `reglist`: enable the camera clock |
+| cfg_cam_xclk_sel | input | 1 | From `reglist`: 0 = 3 MHz, 1 = 12 MHz; changes only while the camera clock is off |
 | clk_opp | output | 1 | Clock of `CRU` and `PMU`, never stopped after reset |
 | clk_otu | output | 1 | Clock of `OTU` |
 | clk_isp | output | 1 | Clock of `SPU` and `OPU` |
@@ -50,7 +51,7 @@ None.
 
 - `clk_opp`, `clk_otu` and `clk_isp` are `clk` with some pulses left out. Every pulse that passes is a complete high phase of `clk`; there are no shorter or longer pulses. The duty cycle is not 50 %, so **logic on these clocks may use only the rising edge**.
 - Every edge of `clk_otu` and `clk_isp` is also an edge of `clk_opp`, so signals between these clocks need no synchronizers.
-- `cam_xclk` comes straight from a flop: `clk` / 2 = 12 MHz, 50 % duty cycle, independent of the speed level.
+- `cam_xclk` comes straight from a flop: `clk` / 8 = 3 MHz or `clk` / 2 = 12 MHz, 50 % duty cycle, independent of the speed level.
 
 ```text
 clk         : _|~|_|~|_|~|_|~|_|~|_|~|_|~|_|~|_
@@ -58,7 +59,8 @@ OPP3 (all)  : _|~|_|~|_|~|_|~|_|~|_|~|_|~|_|~|_
 OPP2 (1/2)  : _|~|_____|~|_____|~|_____|~|_____
 OPP1 (1/4)  : _|~|_____________|~|_____________
 OPP0 (1/8)  : _|~|_____________________________
-cam_xclk    : _|~~~|___|~~~|___|~~~|___|~~~|___
+cam_xclk 12 : _|~~~|___|~~~|___|~~~|___|~~~|___
+cam_xclk 3  : _|~~~~~~~~~~~~~~~|_______________
 ```
 
 ### 5. Computation Process
@@ -98,14 +100,24 @@ Two flops on `clk` with asynchronous reset `rst_n`; the first takes the constant
 
 #### 5.4 Camera Clock
 
-- At every `clk` edge: if `otu_req` = 1 and `cfg_cam_xclk_en` = 1, `cam_xclk` inverts; otherwise it becomes 0. Every high phase therefore lasts exactly one `clk` period, also the last one.
-- It stops as soon as the camera part is no longer wanted, before the power-down of that part is finished. The last edges of the camera's own clock are then over before `pmu_fsm` listens to `wake_irq` on the shared pin.
+- `cam_xclk` changes only at a `clk` edge with `cam_tick` = 1 before it: `cam_tick` = (`cfg_cam_xclk_sel` = 1) OR (`div_cnt[1:0]` = 3). At such an edge: if `otu_req` = 1 and `cfg_cam_xclk_en` = 1, `cam_xclk` inverts; otherwise it becomes 0. At all other edges it holds.
+- Every high phase therefore lasts exactly 4 `clk` periods (3 MHz) or 1 `clk` period (12 MHz), also the last one before a stop. Only a chip reset can cut a high phase.
+- With 3 MHz the clock starts and stops up to 4 `clk` periods after the request.
+- It stops as soon as the camera part is no longer wanted, before the power-down of that part is finished. With automatic speed, the last edges of the camera's own clock are then over before `pmu_fsm` listens to `wake_irq` on the shared pin (limits: `pmu.md` section 6).
 - The camera has no clock in `SLEEP`. Cameras that need a clock for their setup must be set up in `OV_WATCH_LP`.
 
 ### 6. Rules for the Neighbours
 
 - The host keeps `cfg_sck` at or below 1/8 of the slowest `clk_opp` in use.
-- `cam_pclk` is at most 1/5 of the slowest `clk_opp` used while the camera runs (1.2 MHz at OPP1).
+- `cam_pclk` is at most 1/5 of the slowest `clk_opp` used while the camera runs (1.2 MHz at OPP1). HM01B0 with 4-bit output and its largest divider gives `cam_pclk` = `cam_xclk` / 4: 0.75 MHz at 3 MHz, which fits OPP1 to OPP3 (right after a wake-up the chip still runs at OPP0 for a moment, a ratio of only 4, but the first frame is discarded anyway); 3 MHz at 12 MHz, which needs the level fixed at OPP3.
+- `cur_opp` is 0 during reset (`pmu_fsm`), so no clock runs in reset.
+- The false-wake argument of section 5.4 needs a camera whose own clock stops with `cam_xclk`. With 3 MHz and the level fixed at OPP3 the margin is gone, because the last edge may come in the clock in which the camera part reports off; this combination should not be used together with `cfg_wake_irq_en`.
+- `cfg_cam_xclk_sel` changes only in `SLEEP`, like all of `CAM_IF_CFG`.
+
+For synthesis and timing:
+
+- Synthesis must define `SKY130_CELLS`; the netlist must contain no latches outside the clock-gate cells.
+- The three clock trees are balanced together. `div_cnt`, `cam_xclk` and the gate enables run at 24 MHz at every level, also when the voltage is lowered.
 - In direct video mode, the host sends one 4-bit piece per `clk_opp` edge and does not change the speed level while sending.
 
 ### 7. Reset and Size

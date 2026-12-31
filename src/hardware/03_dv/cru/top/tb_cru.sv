@@ -41,6 +41,7 @@
     .cfg_pclk_en(o_cfg[N][16]), .cfg_pclk_pol(o_cfg[N][17]), .cfg_href_pol(o_cfg[N][18]),       \
     .cfg_vsync_pol(o_cfg[N][19]), .cfg_nibble_lsb_first(o_cfg[N][20]),                          \
     .cfg_wake_irq_en(o_cfg[N][21]), .cfg_cam_xclk_en(o_cfg[N][22]),                             \
+    .cfg_cam_xclk_sel(o_cfg[N][23]),                                                            \
     .cfg_motion_thresh(o_cfg[N][24+:8]), .cfg_frame_w_div4(o_cfg[N][32+:8]),                    \
     .cfg_frame_h_div4(o_cfg[N][40+:8]),                                                         \
     .cfg_en_blc(o_cfg[N][48]), .cfg_en_dpc(o_cfg[N][49]), .cfg_en_wb(o_cfg[N][50]),             \
@@ -80,7 +81,7 @@ module tb_cru;
   wire [6:0]   o_otu [0:1];                         // {pix, href, vsync, pclk}
   wire [1:0]   o_sio [0:1];                         // {oe, out}
   wire         o_soft [0:1], o_irq [0:1], o_fs [0:1];
-  localparam logic [127:0] CFG_MASK = 128'hFFFF_3F0F_0F0F_1F1F_FFFF_FFFF_FF7F_FF7F;
+  localparam logic [127:0] CFG_MASK = 128'hFFFF_3F0F_0F0F_1F1F_FFFF_FFFF_FFFF_FF7F;
 
   for (genvar n = 0; n < 2; n++)
     for (genvar b = 0; b < 128; b++)

@@ -47,7 +47,7 @@ module tb_reglist;
   wire        cfg_dvfs_auto_en;
   wire  [4:0] cfg_watch_period_cfg;
   wire        cfg_pclk_en, cfg_pclk_pol, cfg_href_pol, cfg_vsync_pol;
-  wire        cfg_nibble_lsb_first, cfg_wake_irq_en, cfg_cam_xclk_en;
+  wire        cfg_nibble_lsb_first, cfg_wake_irq_en, cfg_cam_xclk_en, cfg_cam_xclk_sel;
   wire  [7:0] cfg_motion_thresh, cfg_frame_w_div4, cfg_frame_h_div4;
   wire        cfg_en_blc, cfg_en_dpc, cfg_en_wb, cfg_en_gamma, cfg_en_sharp, cfg_split_demo_en;
   wire  [1:0] cfg_fx_mode;
@@ -76,6 +76,7 @@ module tb_reglist;
     .cfg_pclk_en(cfg_pclk_en), .cfg_pclk_pol(cfg_pclk_pol), .cfg_href_pol(cfg_href_pol),
     .cfg_vsync_pol(cfg_vsync_pol), .cfg_nibble_lsb_first(cfg_nibble_lsb_first),
     .cfg_wake_irq_en(cfg_wake_irq_en), .cfg_cam_xclk_en(cfg_cam_xclk_en),
+    .cfg_cam_xclk_sel(cfg_cam_xclk_sel),
     .cfg_motion_thresh(cfg_motion_thresh),
     .cfg_frame_w_div4(cfg_frame_w_div4), .cfg_frame_h_div4(cfg_frame_h_div4),
     .cfg_en_blc(cfg_en_blc), .cfg_en_dpc(cfg_en_dpc), .cfg_en_wb(cfg_en_wb),
@@ -102,7 +103,7 @@ module tb_reglist;
     .cfg_force_sleep(), .cfg_auto_ae_en(), .cfg_opu_test_pat(),
     .cfg_force_opp_sel(), .cfg_dvfs_auto_en(), .cfg_watch_period_cfg(),
     .cfg_pclk_en(), .cfg_pclk_pol(), .cfg_href_pol(), .cfg_vsync_pol(),
-    .cfg_nibble_lsb_first(), .cfg_wake_irq_en(), .cfg_cam_xclk_en(),
+    .cfg_nibble_lsb_first(), .cfg_wake_irq_en(), .cfg_cam_xclk_en(), .cfg_cam_xclk_sel(),
     .cfg_motion_thresh(), .cfg_frame_w_div4(), .cfg_frame_h_div4(),
     .cfg_en_blc(), .cfg_en_dpc(), .cfg_en_wb(), .cfg_en_gamma(), .cfg_en_sharp(),
     .cfg_split_demo_en(), .cfg_fx_mode(), .cfg_split_x(), .cfg_blc_offset(), .cfg_dpc_thresh(),
@@ -140,8 +141,7 @@ module tb_reglist;
   function automatic logic [7:0] rw_mask(input logic [5:0] a);
     case (a)
       6'h00: return 8'h7F;
-      6'h02: return 8'h7F;
-      6'h01, 6'h03, 6'h04, 6'h05, 6'h06, 6'h07, 6'h0E, 6'h0F: return 8'hFF;
+      6'h01, 6'h02, 6'h03, 6'h04, 6'h05, 6'h06, 6'h07, 6'h0E, 6'h0F: return 8'hFF;
       6'h08, 6'h09: return 8'h1F;
       6'h0A, 6'h0B, 6'h0C: return 8'h0F;
       6'h0D: return 8'h3F;
@@ -164,7 +164,7 @@ module tb_reglist;
       6'h00: return {1'b0, cfg_opu_test_pat, cfg_auto_ae_en, cfg_force_sleep,
                      cfg_force_stream, cfg_auto_wake_en, cfg_fmt_gray8, cfg_ov_mode};
       6'h01: return {cfg_watch_period_cfg, cfg_dvfs_auto_en, cfg_force_opp_sel};
-      6'h02: return {1'b0, cfg_cam_xclk_en, cfg_wake_irq_en, cfg_nibble_lsb_first,
+      6'h02: return {cfg_cam_xclk_sel, cfg_cam_xclk_en, cfg_wake_irq_en, cfg_nibble_lsb_first,
                      cfg_vsync_pol, cfg_href_pol, cfg_pclk_pol, cfg_pclk_en};
       6'h03: return cfg_motion_thresh;
       6'h04: return cfg_frame_w_div4;
@@ -298,6 +298,7 @@ module tb_reglist;
     `MON(cfg_nibble_lsb_first, m_w[2][4])
     `MON(cfg_wake_irq_en,      m_w[2][5])
     `MON(cfg_cam_xclk_en,      m_w[2][6])
+    `MON(cfg_cam_xclk_sel,     m_w[2][7])
     `MON(cfg_motion_thresh,    m_w[3])
     `MON(cfg_frame_w_div4,     m_w[4])
     `MON(cfg_frame_h_div4,     m_w[5])

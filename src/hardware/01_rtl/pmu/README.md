@@ -1,5 +1,5 @@
 # `01_rtl/pmu` — Power management unit (PD_AON)
 
-> **Status:** `pmu_fsm` and `pmu_pwr_seq` implemented; the other submodules are not started.
+> **Status:** Implemented: `pmu.v` (instances and wires only), `pmu_fsm`, `pmu_pwr_seq`, `pmu_clk_gen`. `pmu_dft_clamp` comes with DFT.
 
 Submodules: `pmu_fsm`, `pmu_pwr_seq`, `pmu_clk_gen`, `pmu_dft_clamp`

@@ -54,7 +54,7 @@ Every port has the same name, width and meaning as the submodule port it connect
 | `cur_state`, `cur_vid` | input | 2 each | `reglist` |
 | `vdd_ready_sync`, `cap_ok_sync` | input | 1 each | `reglist` |
 | `soft_rst_pulse`, `motion_irq` | output | 1 each | `reglist` |
-| `cfg_ov_mode`, `cfg_fmt_gray8`, `cfg_auto_wake_en`, `cfg_force_stream`, `cfg_force_sleep`, `cfg_auto_ae_en`, `cfg_opu_test_pat`, `cfg_dvfs_auto_en`, `cfg_pclk_en`, `cfg_pclk_pol`, `cfg_href_pol`, `cfg_vsync_pol`, `cfg_nibble_lsb_first`, `cfg_wake_irq_en`, `cfg_cam_xclk_en`, `cfg_en_blc`, `cfg_en_dpc`, `cfg_en_wb`, `cfg_en_gamma`, `cfg_en_sharp`, `cfg_split_demo_en` | output | 1 each | Settings from `reglist` |
+| `cfg_ov_mode`, `cfg_fmt_gray8`, `cfg_auto_wake_en`, `cfg_force_stream`, `cfg_force_sleep`, `cfg_auto_ae_en`, `cfg_opu_test_pat`, `cfg_dvfs_auto_en`, `cfg_pclk_en`, `cfg_pclk_pol`, `cfg_href_pol`, `cfg_vsync_pol`, `cfg_nibble_lsb_first`, `cfg_wake_irq_en`, `cfg_cam_xclk_en`, `cfg_cam_xclk_sel`, `cfg_en_blc`, `cfg_en_dpc`, `cfg_en_wb`, `cfg_en_gamma`, `cfg_en_sharp`, `cfg_split_demo_en` | output | 1 each | Settings from `reglist` |
 | `cfg_force_opp_sel`, `cfg_fx_mode`, `cfg_gamma_sel`, `cfg_sharp_k`, `cfg_sharp_coring` | output | 2 each | Settings from `reglist` |
 | `cfg_gain_r`, `cfg_gain_g`, `cfg_gain_b` | output | 4 each | Settings from `reglist` |
 | `cfg_watch_period_cfg`, `cfg_blc_offset`, `cfg_dpc_thresh` | output | 5 each | Settings from `reglist` |
@@ -101,4 +101,4 @@ flowchart LR
     MX --> SPU["spu_*"]
 ```
 
-- Size: the sum of the submodules, 209 + 24 + 31 + 9 = 273 flops. Trial synthesis (Genus, `sky130_fd_sc_hd`, `ss_100C_1v60`, no scan, clock tree or power gating) gives 273 flops, no latches, about 10,100 µm².
+- Size: the sum of the submodules, 210 + 24 + 31 + 9 = 274 flops. Trial synthesis (Genus, `sky130_fd_sc_hd`, `ss_100C_1v60`, no scan, clock tree or power gating) gives 274 flops, no latches, about 10,150 µm².

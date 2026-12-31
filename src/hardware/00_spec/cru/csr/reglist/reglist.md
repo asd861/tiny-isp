@@ -57,7 +57,7 @@ Types: **RW** = takes effect one clock after the write. **RW-S** (shadow) = take
 | :---: | :---- | :---: | :---: | :---- | :---: |
 | `0x00` | `SYS_CTRL` | RW (`[5]` RW-S) | `0x10` | `[0]` ov_mode, `[1]` fmt_gray8, `[2]` auto_wake_en, `[3]` force_stream, `[4]` force_sleep, `[5]` auto_ae_en (RW-S), `[6]` opu_test_pat, `[7]` soft_rst (reads 0, drives `soft_rst_pulse`) | cfg |
 | `0x01` | `DVFS_CTRL` | RW | `0x04` | `[1:0]` force_opp_sel, `[2]` dvfs_auto_en, `[7:3]` watch_period_cfg | cfg |
-| `0x02` | `CAM_IF_CFG` | RW | `0x01` | `[0]` pclk_en, `[1]` pclk_pol, `[2]` href_pol, `[3]` vsync_pol, `[4]` nibble_lsb_first, `[5]` wake_irq_en, `[6]` cam_xclk_en | cfg |
+| `0x02` | `CAM_IF_CFG` | RW | `0x01` | `[0]` pclk_en, `[1]` pclk_pol, `[2]` href_pol, `[3]` vsync_pol, `[4]` nibble_lsb_first, `[5]` wake_irq_en, `[6]` cam_xclk_en, `[7]` cam_xclk_sel | cfg |
 | `0x03` | `MOTION_THRESH` | RW | `0x10` | `[7:0]` motion_thresh | cfg |
 | `0x04` | `FRAME_W_DIV4` | RW | `0x28` | `[7:0]` frame_w_div4 | cfg |
 | `0x05` | `FRAME_H_DIV4` | RW | `0x1E` | `[7:0]` frame_h_div4 | cfg |
