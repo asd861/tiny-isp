@@ -1,0 +1,77 @@
+name: spu_uvm
+# Smoke set of the SPU UVM environment on Verilator (GitHub has no VCS).
+# The full regression runs on the NCSU server: src/hardware/03_dv/spu/uvm/nightly.sh
+on:
+  push:
+    paths:
+      - 'src/hardware/01_rtl/**'
+      - 'src/hardware/03_dv/spu/uvm/**'
+      - 'src/software/general/**'
+      - 'src/software/submodules/spu_*/**'
+      - '.github/workflows/spu_uvm.yaml'
+  pull_request:
+    paths:
+      - 'src/hardware/01_rtl/**'
+      - 'src/hardware/03_dv/spu/uvm/**'
+      - 'src/software/general/**'
+      - 'src/software/submodules/spu_*/**'
+      - '.github/workflows/spu_uvm.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  VERILATOR_REV: e4c94116fafb093ce153c9d2f295d3b1f0725bab
+  UVM_TAG: 2020.3.1
+
+jobs:
+  smoke:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git autoconf flex bison help2man make g++ libfl-dev z3 python3 python3-pil
+
+      - name: Cache Verilator and UVM
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: ~/simtools
+          key: simtools-ubuntu-26.04-${{ env.VERILATOR_REV }}-${{ env.UVM_TAG }}
+
+      - name: Build Verilator
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --filter=blob:none https://github.com/verilator/verilator.git /tmp/verilator
+          cd /tmp/verilator
+          git checkout "$VERILATOR_REV"
+          autoconf
+          ./configure --prefix="$HOME/simtools/verilator"
+          make -j"$(nproc)"
+          make install
+          git clone --depth 1 --branch "$UVM_TAG" https://github.com/accellera-official/uvm-core.git "$HOME/simtools/uvm-core"
+
+      - name: Reference model checks
+        run: /usr/bin/python3 -B src/hardware/03_dv/spu/uvm/gen/test_models.py
+
+      - name: Smoke set
+        run: |
+          export PATH="$HOME/simtools/verilator/bin:$PATH"
+          export UVM_HOME="$HOME/simtools/uvm-core"
+          cd src/hardware/03_dv/spu/uvm
+          ./run.py alt
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spu-uvm-logs
+          path: |
+            src/hardware/03_dv/spu/uvm/work/alt/compile.log
+            src/hardware/03_dv/spu/uvm/work/alt/*/sim.log

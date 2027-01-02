@@ -13,6 +13,9 @@ spu/spu_blc_dpc/spu_blc_dpc.v
 spu/spu_wb_gain/spu_wb_gain.v
 spu/spu_3a_stats/spu_3a_stats.v
 spu/spu_pipeline/spu_pipeline.v
+spu/spu_gamma_tone/spu_gamma_tone.v
+spu/spu_sharpen_fx/spu_sharpen_fx.v
+spu/spu.v
 common/clk_gate.v
 pmu/pmu_clk_gen/pmu_clk_gen.v
 pmu/pmu.v

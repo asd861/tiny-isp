@@ -1,0 +1,9 @@
+# Lint messages of the testbench that are not followed up. One identifier per line, then the reason.
+# Not yet approved by a reviewer.
+NS          "@(posedge clk);" and empty base tasks are intended
+PORTFRC     tb/spu_fault.sv forces ports on purpose, only with +SPU_FAULT
+SVA-AECASR  the action blocks only report through uvm_error
+SVA-CE      "!rst_n" in disable iff is the usual form
+SVA-DIU     assertions have to be off during reset
+WMIA-L      int literals and plain int values are assigned to narrow fields, ranges are checked by gen.py
+ZERO        one #0 in tb_top lets the bound probes register before run_test
